@@ -1,23 +1,23 @@
 {
-  "generated_at": "2026-11-27T13:19:05Z",
+  "generated_at": "2026-11-28T15:34:08Z",
   "login": "Abdul-Manan-C",
   "name": "Ch Manan",
   "followers": 31,
   "public_repos": 14,
   "public_repos_total": 18,
-  "contributions": 330,
+  "contributions": 333,
   "current_streak": 217,
   "longest_streak": 217,
   "active_days": 235,
   "total_stars": 26,
   "busiest_day": {
     "date": "2026-11-27",
-    "count": 16
+    "count": 19
   },
   "busiest_month": {
     "key": "2026-11",
     "label": "Nov",
-    "count": 45
+    "count": 48
   },
   "monthly": [
     {
@@ -78,25 +78,33 @@
     {
       "key": "2026-11",
       "label": "Nov",
-      "count": 45
+      "count": 48
     }
   ],
   "repos": [
     {
-      "name": "Abdul-Manan-C",
-      "url": "https://github.com/Abdul-Manan-C/Abdul-Manan-C",
+      "name": "autocore",
+      "url": "https://github.com/Abdul-Manan-C/autocore",
       "language": "Python",
-      "stars": 2,
-      "pushed_at": "2026-11-27T13:18:30Z",
-      "description": "Config files for my GitHub profile."
+      "stars": 5,
+      "pushed_at": "2026-11-27T13:42:21Z",
+      "description": ""
     },
     {
       "name": "CYNEX-Portfolio",
       "url": "https://github.com/Abdul-Manan-C/CYNEX-Portfolio",
       "language": "TypeScript",
       "stars": 3,
-      "pushed_at": "2026-07-11T09:25:45Z",
+      "pushed_at": "2026-11-27T13:42:09Z",
       "description": "https://abdulmannan.galaxydev.pk"
+    },
+    {
+      "name": "Abdul-Manan-C",
+      "url": "https://github.com/Abdul-Manan-C/Abdul-Manan-C",
+      "language": "Python",
+      "stars": 2,
+      "pushed_at": "2026-11-27T13:21:51Z",
+      "description": "Config files for my GitHub profile."
     },
     {
       "name": "movixstudio",
@@ -176,14 +184,6 @@
       "language": "C++",
       "stars": 3,
       "pushed_at": "2026-03-14T04:32:06Z",
-      "description": ""
-    },
-    {
-      "name": "autocore",
-      "url": "https://github.com/Abdul-Manan-C/autocore",
-      "language": "Python",
-      "stars": 5,
-      "pushed_at": "2026-03-13T17:10:59Z",
       "description": ""
     },
     {

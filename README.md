@@ -120,14 +120,14 @@ Straight from the GitHub API, refreshed every morning and sorted by stars.
 
 | Repository | What it is | Stack | ★ | Last push |
 |---|---|---|---|---|
-| **[autocore](https://github.com/Abdul-Manan-C/autocore)** | Automated pentest recon & enumeration orchestrator — bash v3 and an AI-powered Python TUI v4 with auto OS detection. | bash · python · textual · llm | 5 | 8mo ago |
+| **[autocore](https://github.com/Abdul-Manan-C/autocore)** | Automated pentest recon & enumeration orchestrator — bash v3 and an AI-powered Python TUI v4 with auto OS detection. | bash · python · textual · llm | 5 | yesterday |
 | **[Bus-Reservation-System](https://github.com/Abdul-Manan-C/Bus-Reservation-System)** | Console app — add buses, reserve seats, print reports, file-based storage, no database. | c++ · file storage | 3 | 8mo ago |
 | **[ironcore](https://github.com/Abdul-Manan-C/ironcore)** | IronCore Gym — fitness site with dashboard, pricing, programmes and trainers. | html · css · js | 3 | 8mo ago |
-| **[CYNEX-Portfolio](https://github.com/Abdul-Manan-C/CYNEX-Portfolio)** | Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD. | react · vite · typescript · tailwind | 3 | 4mo ago |
+| **[CYNEX-Portfolio](https://github.com/Abdul-Manan-C/CYNEX-Portfolio)** | Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD. | react · vite · typescript · tailwind | 3 | yesterday |
 | **[nullshield](https://github.com/Abdul-Manan-C/nullshield)** | NullShield Security — pentest, SOC monitoring and defensive hardening services site. | html · css · js | 2 | 8mo ago |
 | **[portfolio](https://github.com/Abdul-Manan-C/portfolio)** | Personal portfolio — 3D layered multi-page build with timeline, skills and project lab. | html · css · js | 2 | 8mo ago |
 | **[super-marketing](https://github.com/Abdul-Manan-C/super-marketing)** | Super Marketing Pvt. Ltd — real-estate agency site with property listings, services and WhatsApp contact. | html · css · js | 2 | 8mo ago |
-| **[Abdul-Manan-C](https://github.com/Abdul-Manan-C/Abdul-Manan-C)** | This profile — README plus the generator that renders its own console art. | markdown · python | 2 | today |
+| **[Abdul-Manan-C](https://github.com/Abdul-Manan-C/Abdul-Manan-C)** | This profile — README plus the generator that renders its own console art. | markdown · python | 2 | yesterday |
 | **[MY_HTML-PRACTICE](https://github.com/Abdul-Manan-C/MY_HTML-PRACTICE)** | ChatGPT-style blog UI — front-end practice build. | html · css · js | 1 | 2y ago |
 | **[mac-vision](https://github.com/Abdul-Manan-C/mac-vision)** | Mac Vision — Apple & tech reseller store template (demo brand). | html · css · js | 1 | 8mo ago |
 | **[novamind-ai](https://github.com/Abdul-Manan-C/novamind-ai)** | NovaMind AI — SaaS landing template (demo brand, front-end showcase). | html · css · js | 1 | 8mo ago |
@@ -150,7 +150,7 @@ Straight from the GitHub API, refreshed every morning and sorted by stars.
   <source media="(max-width: 1011px)" srcset="./assets/activity-641.svg" width="641">
   <source media="(max-width: 1204px)" srcset="./assets/activity-770.svg" width="770">
   <source media="(max-width: 1279px)" srcset="./assets/activity-845.svg" width="845">
-  <img src="./assets/activity-846.svg" alt="Contribution activity — 330 contributions over the last 12 months" width="846" />
+  <img src="./assets/activity-846.svg" alt="Contribution activity — 333 contributions over the last 12 months" width="846" />
 </picture>
 <!-- AUTO:ACTIVITY:END -->
 
