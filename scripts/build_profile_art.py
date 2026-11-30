@@ -318,6 +318,24 @@ def fit(text: str, limit: float, family: str, size: float) -> str:
     return text.rstrip() + ellipsis
 
 
+def wrap_plain(text: str, limit: float, family: str, size: float, lines: int = 2) -> list[str]:
+    """Break on word boundaries, never cut. Drops whole trailing words."""
+    out: list[str] = []
+    current = ""
+    for word in text.split():
+        candidate = f"{current} {word}".strip()
+        if current and text_width(candidate, family, size) > limit:
+            out.append(current)
+            current = word
+            if len(out) == lines:
+                return out
+        else:
+            current = candidate
+    if current and len(out) < lines:
+        out.append(current)
+    return out
+
+
 def wrap(text: str, limit: float, family: str, size: float, lines: int = 2) -> list[str]:
     out: list[str] = []
     current = ""
@@ -769,6 +787,20 @@ def render_activity_months(snapshot: dict, width: int, pad: int, inner: int) -> 
 
 CARD_COUNT = 6
 
+# One short, complete line per card. The longer sentence from REPO_META is
+# kept for the repository table, where there is room to finish it.
+CARD_BLURB = {
+    "autocore": "Pentest recon and enumeration orchestrator",
+    "Bus-Reservation-System": "Console bus booking with file storage",
+    "ironcore": "Gym site with dashboard and programmes",
+    "CYNEX-Portfolio": "Cyber-themed portfolio with a system HUD",
+    "nullshield": "Security agency site: pentest and SOC",
+    "portfolio": "Layered 3D personal portfolio",
+    "flamehouse": "Restaurant template with theme tokens",
+    "movixstudio": "Video agency site built with Vite",
+    "super-marketing": "Real-estate agency site",
+}
+
 
 def render_repo_cards(snapshot: dict, width: int) -> tuple[str, int]:
     pad = 20 if width < 425 else 28 if width < 700 else 40
@@ -789,7 +821,10 @@ def render_repo_cards(snapshot: dict, width: int) -> tuple[str, int]:
         description, _stack = REPO_META.get(
             repo["name"], (repo.get("description") or "", repo.get("language") or "")
         )
-        return wrap(description, card_w - 2 * inset, "Geist", label_size, lines=2)
+        description = CARD_BLURB.get(repo["name"], description)
+        # Break on words only. A card may lose its last words rather than
+        # end in a half sentence with a truncation mark.
+        return wrap_plain(description, card_w - 2 * inset, "Geist", label_size, lines=2)
 
     descriptions = [desc_for(repo) for repo in ordered]
     name_h = round(label_size * 1.35)

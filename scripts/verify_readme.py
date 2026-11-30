@@ -222,6 +222,10 @@ def audit_art(report: Report) -> None:
     report.check("only locked palette colours", not invented, str(sorted(set(invented))[:6]))
     report.check("no gradients, glow or filters", not forbidden, str(forbidden[:4]))
     report.check("no rounded corners", not radii, str(sorted(radii)))
+    # A cut sentence is a content defect, not a layout one. Nothing shipped
+    # may carry an ellipsis: shorten the copy or drop to the first clause.
+    ellipsis = [p.name for p in files if "\u2026" in p.read_text(encoding="utf-8")]
+    report.check("no truncated sentences", not ellipsis, str(ellipsis[:4]))
     report.check("type never below 16px", not too_small, str(too_small[:4]))
     report.check("contrast floors met", not contrast_fail, str(contrast_fail[:6]))
     report.check("band type stays readable at its narrowest", not smallest, str(smallest[:4]))

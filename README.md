@@ -74,7 +74,7 @@ Authorized labs and tooling, not theory.
   <source media="(max-width: 1011px)" srcset="./assets/activity-641.svg" width="641">
   <source media="(max-width: 1204px)" srcset="./assets/activity-770.svg" width="770">
   <source media="(max-width: 1279px)" srcset="./assets/activity-846.svg" width="846">
-  <img src="./assets/activity-846.svg" alt="Contribution activity — 334 contributions over the last 12 months." width="846" />
+  <img src="./assets/activity-846.svg" alt="Contribution activity — 335 contributions over the last 12 months." width="846" />
 </picture>
 <!-- AUTO:ACTIVITY:END -->
 
