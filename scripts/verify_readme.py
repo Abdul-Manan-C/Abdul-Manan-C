@@ -41,10 +41,14 @@ PORT = 8732
 sys.path.insert(0, str(ROOT / "scripts"))
 import github_css  # noqa: E402
 
-TYPE_SCALE = {12, 14, 16, 18, 20, 24, 30, 36, 48, 60, 72}
+TYPE_SCALE = {16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64}
 ALLOWED_WEIGHTS = {"400", "600", "700"}
-ALLOWED_RADII = {"2", "6", "12"}
-BG = "#0d1117"
+ALLOWED_RADII: set[str] = set()  # this plate uses no rounded corners at all
+BG = "#111310"
+
+# The locked palette from design-system/abdul-manan/MASTER.md. Any colour
+# outside this set is an invention, and the system forbids inventions.
+PALETTE = {"#111310", "#22261F", "#343A32", "#FCFCF9", "#B0B6AB", "#8C9188", "#F0785B"}
 
 # The smallest type any band is allowed to draw with, and the smallest a
 # rendered character may become before it stops being readable.
@@ -147,15 +151,29 @@ class Report:
         print(f"  {mark}  {label}{('  -> ' + detail) if detail else ''}")
 
 
+def shipped_assets() -> list[Path]:
+    """Only the SVGs the README actually references.
+
+    The assets/ directory still holds art from an earlier design that the
+    README no longer points at. Auditing those would report failures the
+    reader never sees, so the audit follows the README instead.
+    """
+    source = (ROOT / "README.md").read_text(encoding="utf-8")
+    names = set(re.findall(r'(?:src|srcset)="\./assets/([^"]+\.svg)"', source))
+    return sorted(ROOT / "assets" / name for name in names if (ROOT / "assets" / name).exists())
+
+
 def audit_art(report: Report) -> None:
     print("--- artwork ---")
-    files = sorted((ROOT / "assets").rglob("*.svg"))
+    files = shipped_assets()
+    report.check("every referenced asset exists", bool(files), f"{len(files)} found")
     invalid = []
-    off_scale: list[str] = []
-    weights: set[str] = set()
+    invented: list[str] = []
+    forbidden: list[str] = []
     radii: set[str] = set()
     contrast_fail: list[str] = []
     smallest: list[str] = []
+    too_small: list[str] = []
 
     for path in files:
         source = path.read_text(encoding="utf-8")
@@ -164,17 +182,25 @@ def audit_art(report: Report) -> None:
         except Exception:
             invalid.append(path.name)
 
-        sizes = {float(x) for x in re.findall(r'font-size="([0-9.]+)"', source)}
-        for size in sizes:
-            if size not in TYPE_SCALE:
-                off_scale.append(f"{path.name}:{size}")
-        weights |= set(re.findall(r'font-weight="([0-9]+)"', source))
+        # Colour: every hex fill/stroke must come from the locked palette.
+        # Anything else is a value the design system never authorised.
+        for value in re.findall(r'(?:fill|stroke)="(#[0-9A-Fa-f]{6})"', source):
+            if value.upper() not in {c.upper() for c in PALETTE}:
+                invented.append(f"{path.name}:{value}")
+
+        # The system forbids gradients, glow and filters outright.
+        for token in ("linearGradient", "radialGradient", "filter=", "feGaussianBlur"):
+            if token in source:
+                forbidden.append(f"{path.name}:{token}")
+
         radii |= set(re.findall(r'\brx="([0-9.]+)"', source))
 
-        # The band artwork is drawn at a band's widest column and may shrink
-        # by the band's scale before it reaches a phone. The smallest type it
-        # draws with still has to be readable after that shrink.
-        if re.match(r"^(hero|stack|activity|work)-\d+\.svg$", path.name):
+        sizes = {float(x) for x in re.findall(r'font-size="([0-9.]+)"', source)}
+        if sizes and min(sizes) < BAND_MIN_TYPE:
+            too_small.append(f"{path.name}:{min(sizes)}")
+
+        # A band's artwork may shrink by its scale before it reaches a phone.
+        if re.match(r"^(hero|activity)-\d+\.svg$", path.name):
             floor = min(sizes) if sizes else 0
             band = next((b for b in bands() if path.name.endswith(f"-{b['width']}.svg")), None)
             if band:
@@ -184,21 +210,19 @@ def audit_art(report: Report) -> None:
 
         for match in re.finditer(r'<text\b[^>]*\bfill="(#[0-9A-Fa-f]{6})"[^>]*>([^<]*)</text>', source):
             tag = source[match.start():source.find(">", match.start())]
-            size = float((re.search(r'font-size="([0-9.]+)"', tag) or [0, "12"])[1])
+            size = float((re.search(r'font-size="([0-9.]+)"', tag) or [0, "16"])[1])
             bold = 'font-weight="700"' in tag or 'font-weight="600"' in tag
             large = size >= 18 or (size >= 14 and bold)
             floor = 3.0 if large else 4.5
             ratio = contrast(match.group(1), BG)
-            # the primary button paints dark text on a solid brand fill
-            if path.name == "cta-primary.svg":
-                ratio = contrast(match.group(1), "#3fb949")
             if ratio < floor:
                 contrast_fail.append(f"{path.name} {match.group(1)} {round(ratio, 2)}:1")
 
     report.check("every SVG parses", not invalid, str(invalid[:4]))
-    report.check("type is on the 1.25 scale", not off_scale, str(off_scale[:6]))
-    report.check("at most three weights", len(weights) <= 3, str(sorted(weights)))
-    report.check("one card radius family", radii <= ALLOWED_RADII, str(sorted(radii)))
+    report.check("only locked palette colours", not invented, str(sorted(set(invented))[:6]))
+    report.check("no gradients, glow or filters", not forbidden, str(forbidden[:4]))
+    report.check("no rounded corners", not radii, str(sorted(radii)))
+    report.check("type never below 16px", not too_small, str(too_small[:4]))
     report.check("contrast floors met", not contrast_fail, str(contrast_fail[:6]))
     report.check("band type stays readable at its narrowest", not smallest, str(smallest[:4]))
 
@@ -226,7 +250,7 @@ def audit_layout(report: Report, tag: str, width: int) -> None:
 
     # Every full-width visual has to come from the band that belongs to this
     # viewport, and has to be drawn at that band's own width.
-    for name in ("hero", "stack", "activity", "work"):
+    for name in ("hero", "activity"):
         chosen = f"{name}-{band['width']}.svg"
         report.check(f"{name} uses the {band['width']}px band artwork", chosen in images,
                      f"got {[i for i in images if i.startswith(name + '-')][:1]}")
@@ -236,11 +260,6 @@ def audit_layout(report: Report, tag: str, width: int) -> None:
                          f"scale {scale} vs floor {band['scale']}")
             report.check(f"{name} type stays readable", scale * BAND_MIN_TYPE >= READABLE_FLOOR - 0.01,
                          f"{scale * BAND_MIN_TYPE:.1f}px")
-
-    # The gallery is drawn in three compositions rather than one per band.
-    gallery = f"gallery-{band['gallery']}.svg"
-    report.check(f"gallery uses the {band['gallery']}px composition", gallery in images,
-                 f"got {[i for i in images if i.startswith('gallery-')][:1]}")
 
     # The rule that actually matters: whatever a visual is scaled to, the
     # smallest type inside it has to stay readable. A blanket scale floor

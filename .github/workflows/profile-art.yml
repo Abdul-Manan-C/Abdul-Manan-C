@@ -31,11 +31,13 @@ jobs:
       - name: Install font tooling
         run: python -m pip install --quiet fonttools brotli pillow
 
-      - name: Rebuild console art and repository index
-        run: python scripts/build_profile_art.py
+      - name: Rebuild phone-sized screenshots and duotone plates
+        run: |
+          python scripts/shrink_screens.py
+          python scripts/make_duotone.py
 
-      - name: Rebuild phone-sized screenshots
-        run: python scripts/shrink_screens.py
+      - name: Rebuild the profile art and repository index
+        run: python scripts/build_profile_art.py
 
       - name: Verify the README against the design rules
         env:

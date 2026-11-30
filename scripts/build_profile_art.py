@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Profile art pipeline for github.com/Abdul-Manan-C.
 
-Pulls live public profile data (GitHub REST + the public contributions
-calendar), renders every visual in the profile README and refreshes the
-auto-generated repository index:
+Draws the profile's two visuals and refreshes the live data snapshot:
 
-    assets/hero.svg              animated console + radar
-    assets/cards/tile-*.svg      three linked tiles (build / security / studio)
-    assets/cards/repo-*.svg      one card per featured public repository
-    assets/activity.svg          twelve-month contribution chart + streak stats
-    data/profile.json            live snapshot
+    assets/hero-*.svg       ASCII monogram + identity, one per viewport band
+    assets/activity-*.svg   twelve months of contributions, one per band
+    data/profile.json       live snapshot (repos, streaks, totals)
 
-Standard library only. Safe to run offline: on a network failure the previous
-snapshot is kept and the script exits cleanly.
+The design tokens are the ones locked in
+WEB-PROJECTS/abdulmanan-personal/design-system/abdul-manan/MASTER.md:
+the warm near-black ground, the single vermilion accent and the
+Newsreader / Geist / Geist Mono type stack. Nothing here invents a colour
+or a type size outside that system.
+
+Standard library only, plus fontTools and Pillow for the font subsets.
+Safe to run offline: on a network failure the previous snapshot is kept.
 """
 
 from __future__ import annotations
@@ -32,190 +34,84 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 USER = "Abdul-Manan-C"
 API = "https://api.github.com"
-UA = "profile-art-builder/1.0 (+https://github.com/Abdul-Manan-C)"
+UA = "profile-art-builder/2.0 (+https://github.com/Abdul-Manan-C)"
 
 FONT_DIR = ROOT / "scripts" / "fonts"
 FONT_FILES = {
-    "Inter": FONT_DIR / "inter.woff2",
-    "JetBrains Mono": FONT_DIR / "jetbrains.woff2",
+    "Newsreader": FONT_DIR / "newsreader.woff2",
+    "Geist": FONT_DIR / "geist.woff2",
+    "Geist Mono": FONT_DIR / "geistmono.woff2",
 }
-ICON_FILE = ROOT / "scripts" / "icons.json"
 
-DISPLAY = "Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif"
-MONO = "'JetBrains Mono', SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
+SERIF = "Newsreader, Georgia, 'Times New Roman', serif"
+SANS = "Geist, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+MONO = "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 # --------------------------------------------------------------------------- #
-# design system - every visual in the profile is built from these values only
+# tokens - copied from the locked design system, not invented here
 # --------------------------------------------------------------------------- #
 
-# Type scale: Major Third 1.25 -> 12 14 16 18 20 24 30 36 48 60 72 96
-T_XS, T_SM, T_MD, T_LG, T_XL = 12, 14, 16, 18, 20
-T_2XL, T_3XL, T_4XL, T_5XL, T_6XL = 24, 30, 36, 48, 60
-T_7XL = 72
+GROUND = "#111310"   # --neutral-950, the dark ground
+SURFACE = "#22261F"  # --neutral-900
+RAISED = "#343A32"   # --neutral-800, the only border colour
+INK = "#FCFCF9"      # --neutral-0
+INK_2 = "#B0B6AB"    # --neutral-300, secondary text
+INK_3 = "#8C9188"    # --neutral-400, quiet text
+ACCENT = "#F0785B"   # --accent-dark, the single accent
 
-# Weights: regular / semibold / bold. Nothing else.
-W_REG, W_SEMI, W_BOLD = 400, 600, 700
+# The monogram is drawn at this cell size on every band. At the largest
+# downscale any band applies (0.75x on a 320px phone) it still renders at
+# 13.5px, so the artwork never turns into texture.
+MONOGRAM_CELL = 18
+MONOGRAM_LINE = 1.06
 
-# Colour: GitHub's own dark palette. Muted ink is #8b949e (6.15:1 on the
-# panel), never #6e7681 (4.12:1 - below the WCAG AA floor for small text).
-BG, SURFACE, BORDER, GRID = "#0d1117", "#161b22", "#30363d", "#21262d"
-INK, INK_2, INK_3 = "#e6edf3", "#c9d1d9", "#8b949e"
-GREEN, BLUE, AMBER, PINK = "#3fb949", "#58a6ff", "#d29922", "#f778ba"
+# The smallest type any band may draw. Bands shrink their artwork by at
+# most 0.75x, so 16px here is 12px on the narrowest phone - the floor.
+MIN_TYPE = 16
 
-# Radii: one card radius, one chip radius, one bar radius.
-R_CARD, R_CHIP, R_BAR = 12, 6, 2
+BANDS_FILE = ROOT / "data" / "bands.json"
+MONOGRAM_FILE = ROOT / "data" / "monogram.json"
 
-# Spacing: 8pt scale.
-S_XS, S_S, S_M, S_L, S_XL, S_2XL = 8, 16, 24, 32, 48, 64
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-_FONT_CACHE: dict = {}
-
-IDENTITY = [
-    ("name", "Abdul Manan \u00b7 CH Manan"),
-    ("role", "Founder & Principal Web Engineer @ CYNEX Studio"),
-    ("study", "BSCS @ University of Azad Jammu & Kashmir"),
-    ("base", "Muzaffarabad, Azad Kashmir"),
-    ("builds", "Next.js \u00b7 React \u00b7 TypeScript \u00b7 Tailwind \u00b7 Three.js"),
-    ("security", "AUTOCORE \u00b7 TryHackMe \u00b7 Kali \u00b7 Fedora"),
-    ("live", "cynex.online"),
+PLATFORMS = [
+    ("Laxitech", "Software, cloud and infrastructure", "laxitech.com", "https://laxitech.com/"),
+    ("Vixion Studio", "Video production agency", "vixion.studio", "https://www.vixion.studio/"),
+    ("Movix Studio", "International showreel platform", "movixstudio.com", "https://www.movixstudio.com/"),
+    ("Commerce Lions", "Education and mentorship portal", "commercelions.com", "https://www.commercelions.com/"),
+    ("Super Luxuries", "Dubai and London boutique", "superluxuries.store", "https://www.superluxuries.store/"),
+    ("Mac Vision", "Apple and tech showroom", "macvision.store", "https://www.macvision.store/"),
 ]
 
-# The hero terminal has to fit two columns on some bands and one on others,
-# so the values it prints are short enough for either. The full story is in
-# the markdown under the hero and in the artwork's alt text.
-IDENTITY_SHORT = [
-    ("name", "Abdul Manan"),
-    ("role", "CYNEX Studio"),
-    ("study", "BSCS - UAJK"),
-    ("base", "Muzaffarabad, AK"),
-    ("builds", "Next.js - React - TS"),
-    ("live", "cynex.online"),
-]
-
-TILES = [
-    {
-        "id": "build",
-        "label": "BUILD",
-        "metric": "platforms",
-        "value": 6,
-        "headline": "platforms in production",
-        "sub": "Next.js \u00b7 TypeScript",
-        "accent": BLUE,
-        "url": "https://www.cynex.online/works",
-    },
-    {
-        "id": "security",
-        "label": "SECURITY",
-        "metric": "streak",
-        "value": 217,
-        "headline": "day contribution streak",
-        "sub": "AUTOCORE \u00b7 Kali",
-        "accent": GREEN,
-        "url": "https://tryhackme.com/p/mananhanif01",
-    },
-    {
-        "id": "studio",
-        "label": "STUDIO",
-        "metric": "disciplines",
-        "value": 10,
-        "headline": "engineering disciplines",
-        "sub": "3D \u00b7 AI \u00b7 SEO",
-        "accent": AMBER,
-        "url": "https://www.cynex.online",
-    },
-]
-
-FEATURED = [
-    ("autocore", "Automated pentest recon & enumeration orchestrator"),
-    ("CYNEX-Portfolio", "Cyber-themed portfolio with a live system HUD"),
-    ("nullshield", "Security services site: pentest, SOC monitoring, hardening"),
-    ("ironcore", "IronCore Gym \u2014 dashboard, pricing, programmes, trainers"),
-    ("Bus-Reservation-System", "C++ console app: buses, seat reservations, reports"),
-    ("flamehouse", "Restaurant template with a one-file token theme system"),
+STACK = [
+    ("Interface", "Next.js  React  TypeScript  Tailwind  Three.js  GSAP  Motion"),
+    ("Systems", "Node.js  Python  PostgreSQL  Prisma  Firebase  Cloudinary"),
+    ("Cloud and AI", "Cloudflare  Vercel  Gemini  Google AI Studio  OpenCode"),
+    ("Security", "Kali Linux  Burp Suite  Wireshark  Nmap  AUTOCORE"),
 ]
 
 REPO_META = {
     "autocore": (
-        "Automated pentest recon & enumeration orchestrator \u2014 bash v3 and an AI-powered Python TUI v4 with auto OS detection.",
+        "Automated pentest recon and enumeration orchestrator \u2014 bash v3 and an AI-powered Python TUI v4.",
         "bash \u00b7 python \u00b7 textual \u00b7 llm",
     ),
     "CYNEX-Portfolio": (
         "Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD.",
         "react \u00b7 vite \u00b7 typescript \u00b7 tailwind",
     ),
-    "movixstudio": (
-        "Boutique video-editing agency site \u2014 hooks, stories and results.",
-        "vite \u00b7 typescript",
-    ),
-    "movix": (
-        "Movix Studio \u2014 premium video agency site, static build.",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "super-marketing": (
-        "Super Marketing Pvt. Ltd \u2014 real-estate agency site with property listings, services and WhatsApp contact.",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "ironcore": (
-        "IronCore Gym \u2014 fitness site with dashboard, pricing, programmes and trainers.",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "portfolio": (
-        "Personal portfolio \u2014 3D layered multi-page build with timeline, skills and project lab.",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "flamehouse": (
-        "Restaurant site template with a one-file token theme system (restaurant, gym, cafe).",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "nullshield": (
-        "NullShield Security \u2014 pentest, SOC monitoring and defensive hardening services site.",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "novamind-ai": (
-        "NovaMind AI \u2014 SaaS landing template (demo brand, front-end showcase).",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "mac-vision": (
-        "Mac Vision \u2014 Apple & tech reseller store template (demo brand).",
-        "html \u00b7 css \u00b7 js",
-    ),
-    "Bus-Reservation-System": (
-        "Console app \u2014 add buses, reserve seats, print reports, file-based storage, no database.",
-        "c++ \u00b7 file storage",
-    ),
-    "Abdul-Manan-C": (
-        "This profile \u2014 README plus the generator that renders its own console art.",
-        "markdown \u00b7 python",
-    ),
-    "MY_HTML-PRACTICE": (
-        "ChatGPT-style blog UI \u2014 front-end practice build.",
-        "html \u00b7 css \u00b7 js",
-    ),
+    "movixstudio": ("Boutique video-editing agency site.", "vite \u00b7 typescript"),
+    "movix": ("Movix Studio \u2014 premium video agency site.", "html \u00b7 css \u00b7 js"),
+    "super-marketing": ("Real-estate agency site with listings and WhatsApp contact.", "html \u00b7 css \u00b7 js"),
+    "ironcore": ("IronCore Gym \u2014 fitness site with dashboard and programmes.", "html \u00b7 css \u00b7 js"),
+    "portfolio": ("Personal portfolio \u2014 3D layered multi-page build.", "html \u00b7 css \u00b7 js"),
+    "flamehouse": ("Restaurant template with a one-file token theme system.", "html \u00b7 css \u00b7 js"),
+    "nullshield": ("NullShield Security \u2014 pentest and SOC monitoring concept site.", "html \u00b7 css \u00b7 js"),
+    "novamind-ai": ("NovaMind AI \u2014 SaaS landing template.", "html \u00b7 css \u00b7 js"),
+    "mac-vision": ("Mac Vision \u2014 Apple and tech reseller template.", "html \u00b7 css \u00b7 js"),
+    "Bus-Reservation-System": ("Console app \u2014 buses, seats, reports, file storage.", "c++ \u00b7 file storage"),
+    "Abdul-Manan-C": ("This profile \u2014 README plus the generator that draws it.", "markdown \u00b7 python"),
+    "MY_HTML-PRACTICE": ("ChatGPT-style blog UI \u2014 front-end practice build.", "html \u00b7 css \u00b7 js"),
 }
-
-LANG_COLOURS = {
-    "Python": "#3572A5",
-    "TypeScript": "#3178c6",
-    "JavaScript": "#f1e05a",
-    "HTML": "#e34c26",
-    "CSS": "#563d7c",
-    "C++": "#f34b7d",
-    "C": "#555555",
-    "Bash": "#89e051",
-    "Shell": "#89e051",
-    "Java": "#b07219",
-    "Go": "#00ADD8",
-    "Rust": "#dea584",
-    "PHP": "#4F5D95",
-    "Ruby": "#701516",
-    "Dart": "#00B4AB",
-    "Swift": "#F05138",
-    "Kotlin": "#A97BFF",
-    "Markdown": "#083fa1",
-}
-
-MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
 
 # --------------------------------------------------------------------------- #
 # data
@@ -232,21 +128,13 @@ def api(path: str) -> object:
     return json.loads(http_get(f"{API}{path}").decode("utf-8"))
 
 
-def fetch_profile() -> dict:
-    return api(f"/users/{USER}")
-
-
 def fetch_repos() -> list:
     repos = api(f"/users/{USER}/repos?per_page=100&sort=pushed")
     return [r for r in repos if not r.get("fork")]
 
 
 def fetch_contributions() -> tuple:
-    """Return (official_total, days) where days is [(iso_date, level, count)].
-
-    The calendar fragment ships an exact count in each day's tooltip, so the
-    chart can show real contribution counts rather than a 0-4 heat level.
-    """
+    """Return (official_total, days) where days is [(iso_date, level, count)]."""
     raw = http_get(f"https://github.com/users/{USER}/contributions").decode("utf-8", "replace")
     total = None
     match = re.search(r"([\d,]+)\s+contributions\s+in the last year", raw)
@@ -314,7 +202,7 @@ def relative_days(stamp: str) -> str:
 
 
 def build_snapshot() -> dict:
-    profile = fetch_profile()
+    profile = api(f"/users/{USER}")
     repos = fetch_repos()
     total, days = fetch_contributions()
     current, longest = streaks(days)
@@ -352,24 +240,111 @@ def build_snapshot() -> dict:
         "busiest_day": {"date": busiest[0], "count": busiest[2]},
         "busiest_month": max(monthly, key=lambda m: m["count"]) if monthly else {"label": "-", "count": 0},
         "monthly": monthly,
+        "calendar": calendar_weeks(days),
         "repos": public,
     }
 
 
+def calendar_weeks(days: list) -> list:
+    """The contribution grid as week columns, oldest first.
+
+    Each entry is a 7-character string of contribution counts, one character
+    per day, Sunday first. Counts are capped at 9 so a day can be one
+    character; the field in the artwork is drawn straight from this, so the
+    picture cannot drift from the data.
+    """
+    counts = {d: count for d, _, count in days}
+    if not days:
+        return []
+    start = min(d for d, _, _ in days)
+    # Rewind to the Sunday that opens the first week.
+    cursor = date.fromisoformat(start)
+    cursor = date.fromordinal(cursor.toordinal() - (cursor.weekday() + 1) % 7)
+    end = max(d for d, _, _ in days)
+    weeks = []
+    while cursor <= date.fromisoformat(end):
+        week = ""
+        for offset in range(7):
+            day = date.fromordinal(cursor.toordinal() + offset)
+            week += str(min(9, counts.get(day.isoformat(), 0)))
+        weeks.append(week)
+        cursor = date.fromordinal(cursor.toordinal() + 7)
+    return weeks
+
+
 # --------------------------------------------------------------------------- #
-# type: embedded Google Fonts
+# type metrics - real advances, so line breaking is exact
 # --------------------------------------------------------------------------- #
+
+_WIDTHS: dict = {}
+
+
+def _advances(family: str) -> dict:
+    """char -> advance width in em, read from the font itself."""
+    if family in _WIDTHS:
+        return _WIDTHS[family]
+    table: dict = {}
+    path = FONT_FILES.get(family)
+    if path and path.exists():
+        try:
+            from fontTools.ttLib import TTFont
+
+            font = TTFont(path)
+            upm = font["head"].unitsPerEm
+            cmap = font.getBestCmap()
+            hmtx = font["hmtx"]
+            for code, glyph in cmap.items():
+                table[code] = hmtx[glyph][0] / upm
+        except Exception as exc:  # pragma: no cover
+            print(f"note: metrics unavailable for {family} ({exc})", file=sys.stderr)
+    _WIDTHS[family] = table
+    return table
+
+
+def text_width(text: str, family: str, size: float) -> float:
+    advances = _advances(family)
+    total = 0.0
+    for char in text:
+        total += advances.get(ord(char), 0.6 if family == "Geist Mono" else 0.55)
+    return total * size
+
+
+def fit(text: str, limit: float, family: str, size: float) -> str:
+    if text_width(text, family, size) <= limit:
+        return text
+    ellipsis = "\u2026"
+    while text and text_width(text + ellipsis, family, size) > limit:
+        text = text[:-1]
+    return text.rstrip() + ellipsis
+
+
+def wrap(text: str, limit: float, family: str, size: float, lines: int = 2) -> list[str]:
+    out: list[str] = []
+    current = ""
+    for word in text.split():
+        candidate = f"{current} {word}".strip()
+        if current and text_width(candidate, family, size) > limit:
+            out.append(current)
+            current = word
+            if len(out) == lines:
+                break
+        else:
+            current = candidate
+    if current and len(out) < lines:
+        out.append(current)
+    if out:
+        out[-1] = fit(out[-1], limit, family, size)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# fonts - a README image cannot fetch anything, so the face travels inside it
+# --------------------------------------------------------------------------- #
+
+_FONT_CACHE: dict = {}
 
 
 def _subset_base64(font_path: Path, characters: set) -> str:
-    """Base64 WOFF2 for this font, cut down to the glyphs actually drawn.
-
-    GitHub serves README images through camo and an SVG loaded through <img>
-    cannot fetch anything, so the only way to get real Inter / JetBrains Mono
-    into the artwork is to carry the font inside the file. The build keeps the
-    raw font on disk and embeds a per-card subset, which is roughly a tenth
-    of the size of the full face.
-    """
     key = (str(font_path), tuple(sorted(characters)))
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
@@ -380,10 +355,8 @@ def _subset_base64(font_path: Path, characters: set) -> str:
         from fontTools.ttLib import TTFont
 
         font = TTFont(io.BytesIO(raw))
-        # Without this the head table's modified timestamp is stamped with the
-        # current time, so every daily rebuild produces a byte-different (but
-        # visually identical) font and the repository history fills up with
-        # noise. The artwork must be reproducible.
+        # A timestamp inside the head table would make every daily rebuild
+        # byte-different while looking identical. Reproducibility wins.
         font.recalcTimestamp = False
         options = Options()
         options.flavor = "woff2"
@@ -396,7 +369,7 @@ def _subset_base64(font_path: Path, characters: set) -> str:
         options.drop_tables = []
         options.recalc_timestamp = False
         subsetter = Subsetter(options=options)
-        subsetter.populate(unicodes={ord(char) for char in characters if ord(char) > 31})
+        subsetter.populate(unicodes={ord(c) for c in characters if ord(c) > 31})
         subsetter.subset(font)
         buffer = io.BytesIO()
         font.flavor = "woff2"
@@ -411,7 +384,6 @@ def _subset_base64(font_path: Path, characters: set) -> str:
 
 
 def _drawn_characters(svg: str) -> set:
-    """Every character that is painted in this SVG."""
     characters = set()
     for chunk in re.findall(r">([^<]*)<", svg):
         characters.update(html.unescape(chunk))
@@ -419,18 +391,11 @@ def _drawn_characters(svg: str) -> set:
 
 
 def embed_fonts(svg: str) -> str:
-    """Insert @font-face rules for the families this SVG actually uses."""
-    families = []
-    if "JetBrains Mono" in svg and FONT_FILES["JetBrains Mono"].exists():
-        families.append("JetBrains Mono")
-    if "Inter" in svg and FONT_FILES["Inter"].exists():
-        families.append("Inter")
+    families = [name for name in FONT_FILES if name in svg and FONT_FILES[name].exists()]
     if not families:
         return svg
-
     characters = _drawn_characters(svg)
-    characters.update(" ·—→0123456789")
-
+    characters.update(" \u00b7\u2014\u2192 0123456789")
     faces = []
     for family in families:
         data = _subset_base64(FONT_FILES[family], characters)
@@ -438,363 +403,17 @@ def embed_fonts(svg: str) -> str:
             f"@font-face{{font-family:'{family}';font-style:normal;font-weight:100 900;"
             f"font-display:block;src:url(data:font/woff2;base64,{data}) format('woff2')}}"
         )
-
-    style = "<style>" + "".join(faces) + "</style>"
     opening = re.search(r"<svg\b[^>]*>", svg)
     if not opening:
         return svg
-    return svg[: opening.end()] + style + svg[opening.end() :]
+    return svg[: opening.end()] + "<style>" + "".join(faces) + "</style>" + svg[opening.end() :]
 
 
 # --------------------------------------------------------------------------- #
-# shared svg helpers
-# --------------------------------------------------------------------------- #
-
-
-def panel(w: int, h: int, rx: int = R_CARD) -> str:
-    """A card: flat fill + a single hairline. Depth comes from the fill, not
-    from a stack of shadows - and the stroke uses the same radius as the fill
-    so there is exactly one corner style in the whole system."""
-    return (
-        f'<rect width="{w}" height="{h}" rx="{rx}" fill="{BG}"/>'
-        f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="{rx}" fill="none" stroke="{BORDER}"/>'
-    )
-
-
-def base_style(radar_origin: str = "150px 148px") -> str:
-    """Motion rules shared by every card.
-
-    Persistent motion is opt-in through prefers-reduced-motion: no-preference,
-    and the static state is always the default so nothing can be left hidden.
-    Opacity entrances are SMIL (fail-safe: the base value stays visible even if
-    the animation timeline never advances); CSS only ever moves things.
-
-    ``radar_origin`` is where the sweeping dial turns around. It is passed in
-    because the dial moves with the band width.
-    """
-    return (
-        "<style>"
-        ".cu-static{display:none}"
-        f".spin,.print{{transform-box:view-box;transform-origin:{radar_origin}}}"
-        ".ping{transform-box:fill-box;transform-origin:center}"
-        ".grow{transform-box:fill-box;transform-origin:bottom}"
-        "@media (prefers-reduced-motion: reduce){"
-        ".cu-motion{display:none}.cu-static{display:inline}"
-        ".shine,.ring-pulse{display:none}"
-        "}"
-        "@media (prefers-reduced-motion: no-preference){"
-        ".enter{animation:enter .6s cubic-bezier(.2,.7,.3,1) both}"
-        ".grow{animation:grow .6s cubic-bezier(.2,.7,.3,1) both}"
-        ".shine{animation:shine 7s ease-in-out infinite}"
-        ".ring-pulse{animation:ringpulse 3.2s ease-out infinite}"
-        "}"
-        "@keyframes enter{from{transform:translateY(10px)}to{transform:none}}"
-        "@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}"
-        "@keyframes shine{0%,72%{transform:translateX(-120%)}100%{transform:translateX(420%)}}"
-        "@keyframes ringpulse{0%{transform:scale(.5);opacity:.9}70%,100%{transform:scale(2.4);opacity:0}}"
-        "</style>"
-    )
-
-
-def fade_in(delay: float, dur: float = 0.6) -> str:
-    """SMIL opacity entrance: visible by default, faded in when it runs."""
-    return f'<animate attributeName="opacity" from="0" to="1" begin="{delay:.2f}s" dur="{dur:.2f}s" fill="freeze"/>'
-
-
-def countup(value: int, x: float, y: float, size: int, colour: str, delay: float = 0.0, duration: float = 1.1) -> str:
-    """Animated number that ends on the real value and can never hide it.
-
-    The moving group is hidden entirely for reduced-motion users and a static
-    copy of the final value is shown instead, so the number is always legible.
-    """
-    steps = 10 if value > 40 else 6
-    values = [round(value * i / steps) for i in range(steps + 1)]
-    if values[-1] != value:
-        values.append(value)
-    step_dur = duration / max(1, len(values) - 1)
-
-    parts = []
-    for i, v in enumerate(values[:-1]):
-        t = delay + i * step_dur
-        parts.append(
-            f'<text class="cu-step" x="{x}" y="{y}" font-family="{DISPLAY}" font-size="{size}" '
-            f'font-weight="700" fill="{colour}" opacity="0">{v}'
-            f'<set attributeName="opacity" to="1" begin="{t:.3f}s" dur="{step_dur:.3f}s" fill="remove"/>'
-            f'<set attributeName="opacity" to="0" begin="{t + step_dur:.3f}s" fill="remove"/></text>'
-        )
-    t_end = delay + (len(values) - 1) * step_dur
-    parts.append(
-        f'<text class="cu-step" x="{x}" y="{y}" font-family="{DISPLAY}" font-size="{size}" '
-        f'font-weight="700" fill="{colour}">{value}'
-        f'<set attributeName="opacity" to="0" begin="{delay:.3f}s" fill="freeze"/>'
-        f'<set attributeName="opacity" to="1" begin="{t_end:.3f}s" fill="freeze"/></text>'
-    )
-    static = (
-        f'<text class="cu-static" x="{x}" y="{y}" font-family="{DISPLAY}" font-size="{size}" '
-        f'font-weight="700" fill="{colour}">{value}</text>'
-    )
-    return f'<g class="cu-motion">{"".join(parts)}</g>{static}'
-
-
-def truncate(text: str, limit: int) -> str:
-    text = " ".join(text.split())
-    if len(text) <= limit:
-        return text
-    cut = text[:limit].rsplit(" ", 1)[0]
-    return cut + "\u2026"
-
-
-# --------------------------------------------------------------------------- #
-# radar - the sweeping dial beside the terminal on wide bands
-# --------------------------------------------------------------------------- #
-
-RAD = 116
-
-
-def radar(cx: float, cy: float, rad: float = RAD) -> str:
-    """A radar sweep.
-
-    The dial is drawn around whatever centre it is given, so the same drawing
-    works in a wide hero and in a narrower one.
-    """
-    inner = rad * 0.72
-    parts = [
-        f'<circle cx="{cx}" cy="{cy}" r="{rad}" fill="none" stroke="#21262d" stroke-width="1"/>',
-        f'<circle cx="{cx}" cy="{cy}" r="{inner:.1f}" fill="none" stroke="#1b2028" stroke-width="1"/>',
-        f'<circle cx="{cx}" cy="{cy}" r="{rad * 0.45:.1f}" fill="none" stroke="#1b2028" stroke-width="1"/>',
-        f'<line x1="{cx}" y1="{cy - rad}" x2="{cx}" y2="{cy + rad}" stroke="#1b2028" stroke-width="1" stroke-dasharray="3 7"/>',
-        f'<line x1="{cx - rad}" y1="{cy}" x2="{cx + rad}" y2="{cy}" stroke="#1b2028" stroke-width="1" stroke-dasharray="3 7"/>',
-    ]
-
-    span = math.radians(54)
-    ex = cx + rad * math.sin(span)
-    ey = cy - rad * math.cos(span)
-    parts.append(
-        f'<g class="spin"><path d="M {cx} {cy} L {cx} {cy - rad} A {rad} {rad} 0 0 1 {ex:.1f} {ey:.1f} Z" '
-        f'fill="url(#sweep)" opacity="0.9"/></g>'
-    )
-    parts.append(
-        f'<circle class="spin ring" cx="{cx}" cy="{cy}" r="{rad * 0.31:.1f}" fill="none" '
-        f'stroke="#30363d" stroke-width="1" stroke-dasharray="2 6"/>'
-    )
-
-    # Four returns on the dial, placed on the ring rather than at fixed
-    # pixels so the layout follows the radius.
-    for angle, radius, colour in (
-        (-38, 0.92, "#3fb949"), (18, 0.80, "#d29922"),
-        (142, 0.86, "#58a6ff"), (-104, 0.74, "#3fb949"),
-    ):
-        theta = math.radians(angle)
-        bx = cx + rad * radius * math.sin(theta)
-        by = cy - rad * radius * math.cos(theta)
-        parts.append(f'<circle class="pulse" cx="{bx:.1f}" cy="{by:.1f}" r="3.5" fill="{colour}"/>')
-        parts.append(
-            f'<circle class="ping" cx="{bx:.1f}" cy="{by:.1f}" r="3.5" fill="none" stroke="{colour}" '
-            f'stroke-width="1" opacity="0"/>'
-        )
-
-    hex_pts = []
-    for i in range(6):
-        angle = math.radians(90 + i * 60)
-        hex_pts.append(f"{cx + rad * 0.22 * math.cos(angle):.1f},{cy + rad * 0.22 * math.sin(angle):.1f}")
-    parts.append(
-        f'<polygon points="{" ".join(hex_pts)}" fill="#0d1117" stroke="#58a6ff" stroke-width="1.5"/>'
-    )
-    parts.append(
-        f'<text x="{cx}" y="{cy + 8}" text-anchor="middle" font-family="{MONO}" font-size="20" '
-        f'font-weight="700" fill="#58a6ff">C</text>'
-    )
-    parts.append(
-        f'<text x="{cx}" y="{cy + rad + 30}" text-anchor="middle" font-family="{MONO}" '
-        f'font-size="{BAND_MIN_TYPE}" letter-spacing="1.0" fill="#8b949e">CYNEX STUDIO</text>'
-    )
-    return "".join(parts)
-
-
-def print_in(delay: float) -> str:
-    """Opacity entrance that fails safe: the base value stays visible, the SMIL
-    animation only overrides it once it starts (a CSS keyframe would leave the
-    text hidden if the animation timeline never advances)."""
-    return f'<animate attributeName="opacity" from="0" to="1" begin="{delay:.2f}s" dur="0.45s" fill="freeze"/>'
-
-
-# --------------------------------------------------------------------------- #
-# call to action
-# --------------------------------------------------------------------------- #
-
-BTN_H = 52
-BTN_R = R_CHIP
-
-
-def render_button(label: str, width: int, primary: bool) -> str:
-    """A real button.
-
-    The README is markdown, so a link can never carry a filled-background
-    treatment - this is the only way to give the page a primary action that
-    actually looks like one. Primary is a solid brand fill; secondary is an
-    outline. Exactly one primary exists on the page.
-    """
-    if primary:
-        fill, stroke, ink = GREEN, GREEN, BG
-    else:
-        fill, stroke, ink = "none", BORDER, INK_2
-
-    text_x = width / 2
-    body = (
-        f'<rect x="0.75" y="0.75" width="{width - 1.5}" height="{BTN_H - 1.5}" rx="{BTN_R}" '
-        f'fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>'
-        f'<text x="{text_x}" y="{BTN_H / 2 + 6}" text-anchor="middle" font-family="{DISPLAY}" '
-        f'font-size="{T_MD}" font-weight="{W_SEMI}" fill="{ink}" letter-spacing="0">{html.escape(label)}</text>'
-    )
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{BTN_H}" '
-        f'viewBox="0 0 {width} {BTN_H}" role="img" aria-label="{html.escape(label)}">'
-        f"{body}</svg>\n"
-    )
-    return embed_fonts(svg)
-
-
-# --------------------------------------------------------------------------- #
-# tiles
-# --------------------------------------------------------------------------- #
-
-TW, TH = 260, 200
-
-
-def render_tile(tile: dict, index: int) -> str:
-    accent = tile["accent"]
-    delay = 0.05 + index * 0.16
-    shine = (
-        f'<g class="shine" opacity="0.5">'
-        f'<rect x="-90" y="-40" width="60" height="280" fill="url(#shineGrad)" transform="skewX(-18)"/>'
-        f"</g>"
-    )
-    body = (
-        f'<g class="enter" style="animation-delay:{delay:.2f}s">{fade_in(delay)}'
-        f'{panel(TW, TH)}'
-        f'<defs><linearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0">'
-        f'<stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>'
-        f'<stop offset="50%" stop-color="#ffffff" stop-opacity="0.10"/>'
-        f'<stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>'
-        f"</linearGradient></defs>"
-        f'{shine}'
-        f'<text x="18" y="36" font-family="{MONO}" font-size="{BAND_MIN_TYPE}" letter-spacing="1.0" fill="{accent}">'
-        f'{tile["label"]}</text>'
-        f'<circle cx="232" cy="30" r="5" fill="{accent}"/>'
-        f'<circle class="ring-pulse" cx="232" cy="30" r="7" fill="none" stroke="{accent}" stroke-width="1.2" opacity="0"/>'
-        f'{countup(tile["value"], 18, 100, T_4XL, INK, delay + 0.18)}'
-        f'<text x="18" y="146" font-family="{DISPLAY}" font-size="{BAND_MIN_TYPE}" font-weight="{W_REG}" fill="{INK_2}">'
-        f'{html.escape(fit(tile["headline"], TW - 36, BAND_MIN_TYPE))}</text>'
-        f'<text x="18" y="172" font-family="{MONO}" font-size="{BAND_MIN_TYPE}" fill="{INK_3}">'
-        f'{html.escape(fit(tile["sub"], TW - 36, BAND_MIN_TYPE, mono=True))}</text>'
-        f"</g>"
-    )
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{TW}" height="{TH}" viewBox="0 0 {TW} {TH}" '
-        f'role="img" aria-label="{tile["label"]}: {tile["value"]} {tile["headline"]}">'
-        f"{base_style()}{body}</svg>\n"
-    )
-    return embed_fonts(svg)
-
-
-SW, SH = 846, 206
-
-STACK = [
-    ("FRONTEND", "#58a6ff", ["nextdotjs", "react", "typescript", "tailwindcss", "vite"]),
-    ("MOTION / 3D", "#d29922", ["threedotjs", "gsap", "framer", "webgl"]),
-    ("BACKEND / DATA", "#3fb949", ["nodedotjs", "python", "postgresql", "prisma", "postman"]),
-    ("SECURITY / OPS", "#f778ba", ["kalilinux", "gnubash", "burpsuite", "wireshark", "docker"]),
-]
-
-# Optical centring: a few marks are wide-and-flat (GSAP, Tailwind) or
-# narrow (Framer), so they are nudged into the middle of their 28px cell
-# instead of hanging from the top-left of it.
-ICON_OFFSETS = {
-    "react": (0.0, 1.5),
-    "tailwindcss": (0.0, 5.6),
-    "vite": (0.0, 0.7),
-    "gsap": (0.0, 8.9),
-    "framer": (4.7, 0.0),
-    "webgl": (0.0, 8.2),
-    "nodedotjs": (1.6, 0.0),
-    "python": (0.2, 0.0),
-    "postgresql": (0.5, 0.0),
-    "prisma": (2.4, 0.0),
-    "kalilinux": (0.0, 3.6),
-    "gnubash": (1.8, 0.0),
-    "docker": (0.0, 4.0),
-}
-
-
-def _icons() -> dict:
-    if not ICON_FILE.exists():
-        return {}
-    return json.loads(ICON_FILE.read_text(encoding="utf-8"))
-
-
-# --------------------------------------------------------------------------- #
-# connect row - one 44x44 tile per channel
-# --------------------------------------------------------------------------- #
-
-CONNECT = [
-    ("github", "GitHub"),
-    ("linkedin", "LinkedIn"),
-    ("instagram", "Instagram"),
-    ("fiverr", "Fiverr"),
-    ("tryhackme", "TryHackMe"),
-    ("whatsapp", "WhatsApp"),
-    ("mail", "Email"),
-]
-
-CONNECT_SIZE = 44
-CONNECT_GLYPH = 24
-
-
-def render_connect_icon(item: dict) -> str:
-    """A 44x44 tile - the glyph is 24px, so the tap target clears 44px."""
-    scale = CONNECT_GLYPH / (24 if item["slug"] != "linkedin" else 448)
-    height = CONNECT_GLYPH if item["slug"] != "linkedin" else CONNECT_GLYPH * (512 / 448)
-    pad = (CONNECT_SIZE - CONNECT_GLYPH) / 2
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{CONNECT_SIZE}" height="{CONNECT_SIZE}" '
-        f'viewBox="0 0 {CONNECT_SIZE} {CONNECT_SIZE}" role="img" aria-label="{html.escape(item["title"])}">'
-        f'<g transform="translate({pad:.1f},{(CONNECT_SIZE - height) / 2:.1f}) scale({scale:.4f})">'
-        f"<title>{html.escape(item['title'])}</title>"
-        f'<path d="{item["path"]}" fill="{item["hex"]}"/></g></svg>\n'
-    )
-
-
-# --------------------------------------------------------------------------- #
-# viewport bands
-#
-# GitHub's README column is fluid, not fixed. Measured live:
-#
-#     viewport <  768   column = viewport - 82     (phone / tablet)
-#     768..1011         column = viewport - 370    (the profile sidebar appears)
-#     1012..1279        column = viewport - 434    (wider container)
-#     viewport >= 1280  column = 846                (capped)
-#
-# Artwork drawn at one width is therefore squeezed on some devices and
-# stretched on others, and the type inside it shrinks with it: the old
-# 846px hero scaled into a 398px column rendered its 14px console lines at
-# 6.6px, which is not type, it is texture.
-#
-# So every visual is drawn once per band, at that band's widest column, and
-# the browser picks the copy with <picture><source media="(max-width: ...)">.
-# The band table is computed from the measured curve by
-# scripts/compute_bands.py and kept in data/bands.json, so the artwork
-# follows the real layout instead of a guess.
-#
-# A band may shrink its artwork by at most 0.75x before it reaches a phone.
-# The smallest type any band draws with is therefore 16px, which is still
-# 12px on the narrowest screen in the band - the floor below which text
-# stops being readable.
+# band system - every visual is drawn once per measured viewport band
 # --------------------------------------------------------------------------- #
 
 BANDS_FILE = ROOT / "data" / "bands.json"
-
-BAND_MIN_TYPE = 16
-BAND_MIN_RENDERED = 12
 
 
 def load_bands() -> list[dict]:
@@ -803,647 +422,456 @@ def load_bands() -> list[dict]:
     return json.loads(BANDS_FILE.read_text(encoding="utf-8"))
 
 
-def mono_width(text: str, size: int) -> float:
-    """JetBrains Mono advances 0.6em for every glyph."""
-    return len(text) * size * 0.6
+def load_monogram() -> dict:
+    if not MONOGRAM_FILE.exists():
+        return {}
+    return json.loads(MONOGRAM_FILE.read_text(encoding="utf-8"))
 
 
-def sans_width(text: str, size: int) -> float:
-    """A close-enough Inter width estimate, used for line breaking."""
-    narrow = set("iljtfrI.,;:'`|()[]{}!-")
-    wide = set("mwMW@%")
-    total = 0.0
-    for char in text:
-        if char in narrow:
-            total += 0.30
-        elif char in wide:
-            total += 0.86
-        elif char.isupper():
-            total += 0.66
-        elif char.isdigit():
-            total += 0.57
-        else:
-            total += 0.53
-    return total * size
+def type_size(base: int, width: int, floor: int = MIN_TYPE) -> int:
+    """Scale a token from the 846px reference down, never below the floor."""
+    return max(floor, round(base * width / 846))
 
 
-def fit(text: str, limit: float, size: int, mono: bool = False) -> str:
-    """Shorten text until it fits the space it has."""
-    measure = mono_width if mono else sans_width
-    if measure(text, size) <= limit:
-        return text
-    ellipsis = "\u2026"
-    while text and measure(text + ellipsis, size) > limit:
-        text = text[:-1]
-    return text.rstrip() + ellipsis
+# A designed ladder rather than shrink-to-fit. Each band picks its own step,
+# so the steps between widths are deliberate rather than artefacts of a ratio.
+NAME_STEPS = [(320, 40), (400, 44), (507, 48), (649, 52), (768, 56), (901, 60), (1012, 64), (1205, 68), (1280, 72)]
 
 
-def wrap(text: str, limit: float, size: int, mono: bool = False, lines: int = 2) -> list[str]:
-    """Break text into at most `lines` lines that each fit `limit` pixels."""
-    measure = mono_width if mono else sans_width
-    out: list[str] = []
-    current = ""
-    for word in text.split():
-        candidate = f"{current} {word}".strip()
-        if current and measure(candidate, size) > limit:
-            out.append(current)
-            current = word
-            if len(out) == lines:
-                break
-        else:
-            current = candidate
-    if current and len(out) < lines:
-        out.append(current)
-    if out:
-        out[-1] = fit(out[-1], limit, size, mono)
-    return out
+def dot_for(meta_size: int) -> int:
+    """The accent square, scaled to the type beside it."""
+    return max(5, round(meta_size * 0.42))
 
 
-def pack(items: list[str], limit: float, size: int, separator: str = " \u00b7 ") -> list[str]:
-    """Lay a list of fragments out over as many lines as they need."""
-    measure = mono_width
-    lines: list[str] = []
-    current = ""
-    for item in items:
-        candidate = f"{current}{separator}{item}" if current else item
-        if current and measure(candidate, size) > limit:
-            lines.append(current)
-            current = item
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
-    return lines
+def name_size_for(width: int, inner: float) -> int:
+    """The designed step for this band, reduced if the name would not fit."""
+    size = NAME_STEPS[-1][1]
+    for lower, value in NAME_STEPS:
+        if width >= lower:
+            size = value
+    # The ladder is designed for the 846px column; a serif name can still be
+    # too wide at a step, so shrink it rather than let it run into the edge.
+    while size > 24 and text_width("Abdul Manan", "Newsreader", size) > inner:
+        size -= 1
+    return size
 
 
-# --------------------------------------------------------------------------- #
-# hero - the terminal, and on wide bands a radar beside it
-# --------------------------------------------------------------------------- #
+def monogram_for(max_width: float) -> tuple[list[str], int]:
+    """The widest monogram variant that fits max_width, plus its drawn width."""
+    variants = load_monogram()
+    chosen = None
+    for cols in sorted(int(c) for c in variants):
+        if cols * 0.6 * MONOGRAM_CELL <= max_width:
+            chosen = str(cols)
+    if chosen is None:
+        return [], 0
+    rows = variants[chosen]
+    widest = max(len(line) for line in rows)
+    return rows, round(widest * 0.6 * MONOGRAM_CELL)
 
-HERO_RADAR_MIN = 520
-HERO_CONSOLE_X = 280
-HERO_HEIGHT = 320
 
-
-def hero_prompt(x: int, y: int) -> str:
+def svg_open(width: int, height: int, label: str) -> str:
     return (
-        f'<text class="print" x="{x}" y="{y}" font-family="{MONO}" font-size="{BAND_MIN_TYPE}" '
-        f'fill="{GREEN}" style="animation-delay:.10s">'
-        f'<tspan fill="{GREEN}">cynex@kali</tspan><tspan fill="{INK_3}">:~$ </tspan>'
-        f'<tspan fill="{INK_2}">whoami</tspan>{print_in(0.10)}</text>'
-    )
-
-
-def hero_rows(rows: list[tuple[str, str]], x: int, y: int, gap: int) -> list[str]:
-    parts = []
-    for i, (label, value) in enumerate(rows):
-        delay = 0.30 + i * 0.08
-        parts.append(
-            f'<text class="print" x="{x}" y="{y + i * gap}" font-family="{MONO}" '
-            f'font-size="{BAND_MIN_TYPE}" style="animation-delay:{delay:.2f}s">'
-            f'<tspan fill="{BLUE}">{html.escape(label.ljust(6))}</tspan>'
-            f'<tspan fill="{INK_2}">{html.escape(value)}</tspan>{print_in(delay)}</text>'
-        )
-    return parts
-
-
-def hero_stats(snapshot: dict, x: int, y: int, limit: float) -> tuple[list[str], int]:
-    """The live counters, wrapped into as many lines as the space needs."""
-    items = [
-        f"{snapshot['contributions']} contributions",
-        f"{snapshot['current_streak']}d streak",
-        f"{snapshot['followers']} followers",
-        f"{snapshot['total_stars']} stars",
-    ]
-    lines = pack(items, limit, BAND_MIN_TYPE)
-    parts = []
-    for i, line in enumerate(lines):
-        delay = 1.05 + i * 0.10
-        parts.append(
-            f'<text class="print" x="{x}" y="{y + i * 22}" font-family="{MONO}" '
-            f'font-size="{BAND_MIN_TYPE}" fill="{INK_3}" style="animation-delay:{delay:.2f}s">'
-            f"{html.escape(line)}{print_in(delay)}</text>"
-        )
-    return parts, len(lines)
-
-
-def render_hero_band(snapshot: dict, width: int) -> tuple[str, int]:
-    """The hero, drawn at the width of the band it belongs to.
-
-    Two compositions. A wide band gets the radar and the terminal side by
-    side; a narrow band gets the terminal alone, because a radar and a
-    terminal that can still be read do not both fit in 400px.
-    """
-    if width >= HERO_RADAR_MIN:
-        return _hero_radar(snapshot, width)
-    return _hero_terminal(snapshot, width)
-
-
-def _hero_radar(snapshot: dict, width: int) -> tuple[str, int]:
-    console_x = HERO_CONSOLE_X
-    console_w = width - console_x - 24
-    parts = [radar(140, 160, 116)]
-    parts.append(hero_prompt(console_x, 44))
-    parts.extend(hero_rows(IDENTITY_SHORT, console_x, 84, 30))
-    stats, _ = hero_stats(snapshot, console_x, 290, console_w)
-    parts.extend(stats)
-    parts.append(f'<circle class="live" cx="{console_x + 6}" cy="286" r="3.5" fill="{GREEN}"/>')
-
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{HERO_HEIGHT}" '
-        f'viewBox="0 0 {width} {HERO_HEIGHT}" role="img" aria-label="Abdul Manan \u2014 founder of '
-        f'CYNEX Studio, BScS at UAJK, building with Next.js, React and TypeScript">'
-        f"{base_style('140px 160px')}{panel(width, HERO_HEIGHT)}{''.join(parts)}</svg>\n"
-    )
-    return embed_fonts(svg), HERO_HEIGHT
-
-
-def _hero_terminal(snapshot: dict, width: int) -> tuple[str, int]:
-    pad = 14
-    content = width - pad * 2
-    parts = [hero_prompt(pad, 32)]
-    parts.extend(hero_rows(IDENTITY_SHORT, pad, 62, 28))
-
-    stat_y = 232
-    stats, lines = hero_stats(snapshot, pad, stat_y, content)
-    parts.extend(stats)
-    parts.append(f'<circle class="live" cx="{pad + 6}" cy="{stat_y - 4}" r="3.5" fill="{GREEN}"/>')
-
-    height = stat_y + lines * 22 + 18
-    svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-label="Abdul Manan \u2014 founder of '
-        f'CYNEX Studio, BScS at UAJK, building with Next.js, React and TypeScript">'
-        f"<style>"
-        f".print{{transform-box:view-box;transform-origin:0 0}}"
-        f"@media (prefers-reduced-motion: no-preference){{"
-        f".print{{animation:rise .5s ease-out both}}"
-        f".live{{animation:pulse 2.6s ease-in-out infinite}}"
-        f"}}"
-        f"@keyframes rise{{from{{transform:translateY(6px)}}to{{transform:translateY(0)}}}}"
-        f"@keyframes pulse{{0%,100%{{opacity:1}}50%{{opacity:.35}}}}"
-        f"</style>"
-        f'<rect width="{width}" height="{height}" rx="{R_CARD}" fill="{BG}"/>'
-        f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="{R_CARD}" '
-        f'fill="none" stroke="{BORDER}"/>'
-        f'{"".join(parts)}</svg>\n'
+        f'viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(label)}">'
+    )
+
+
+# --------------------------------------------------------------------------- #
+# hero - a typographic plate. No ornament: the name is the mark.
+# --------------------------------------------------------------------------- #
+
+
+def render_hero(snapshot: dict, width: int) -> tuple[str, int]:
+    pad = 20 if width < 425 else 28 if width < 700 else 40
+    inner = width - 2 * pad
+
+    name_size = name_size_for(width, inner)
+    # The kicker must never out-shout the name: at the narrowest band the
+    # name is 34px and the tracked caps are held at 13px, so the hierarchy
+    # holds even though caps read larger than their point size.
+    kicker_size = MIN_TYPE
+    role_size = MIN_TYPE if width < 507 else 17 if width < 900 else 20
+    meta_size = MIN_TYPE
+    kicker_track = 1.2 if width < 507 else 2.2
+
+    # One-line identity. Each band gets the longest line that actually fits,
+    # measured against the real faces - never an ellipsis.
+    def fits(text: str, family: str, size: float, track: float = 0.0, extra: float = 0.0) -> bool:
+        return text_width(text, family, size) + len(text) * track + extra <= inner
+
+    kicker = "CYNEX STUDIO \u2014 AZAD KASHMIR"
+    for candidate in (kicker, "CYNEX STUDIO", "CYNEX"):
+        kicker = candidate
+        if fits(candidate, "Geist Mono", kicker_size, kicker_track):
+            break
+
+    name = "Abdul Manan"
+    role = "Creative developer \u00b7 founder of CYNEX Studio"
+    meta = "BScS, UAJK \u00b7 AUTOCORE \u00b7 CSSC"
+    for candidate in (meta, "BScS, UAJK \u00b7 AUTOCORE", "BScS, UAJK"):
+        meta = candidate
+        if fits(candidate, "Geist Mono", meta_size, extra=dot_for(meta_size) + 10):
+            break
+
+    y = pad
+    body: list[str] = []
+
+    body.append(
+        f'<text x="{pad}" y="{y + kicker_size:.1f}" font-family="{MONO}" '
+        f'font-size="{kicker_size}" letter-spacing="{kicker_track}" fill="{INK_3}">{html.escape(kicker)}</text>'
+    )
+    y += round(kicker_size * 1.9) + 12
+
+    body.append(
+        f'<text x="{pad}" y="{y + name_size * 0.76:.1f}" font-family="{SERIF}" '
+        f'font-size="{name_size}" font-weight="400" fill="{INK}">{html.escape(name)}</text>'
+    )
+    y += round(name_size * 1.04) + 12
+
+    # The role wraps to a second line on narrow bands rather than truncating.
+    role_lines = wrap(role, inner, "Geist", role_size, lines=2) if text_width(role, "Geist", role_size) > inner else [role]
+    if width < 507 and len(role_lines) > 1:
+        role_lines = ["Creative developer", "founder of CYNEX Studio"]
+    for line in role_lines:
+        body.append(
+            f'<text x="{pad}" y="{y + role_size * 0.78:.1f}" font-family="{SANS}" '
+            f'font-size="{role_size}" fill="{INK_2}">{html.escape(line)}</text>'
+        )
+        y += round(role_size * 1.32)
+    y += 18
+
+    body.append(f'<rect x="{pad}" y="{y}" width="{inner}" height="1" fill="{RAISED}"/>')
+    y += 20
+
+    # The accent scales with the type instead of being a fixed speck.
+    dot = dot_for(meta_size)
+    body.append(
+        f'<rect x="{pad}" y="{y + 3}" width="{dot}" height="{dot}" fill="{ACCENT}"/>'
+        f'<text x="{pad + dot + 10}" y="{y + meta_size * 0.82:.1f}" font-family="{MONO}" '
+        f'font-size="{meta_size}" fill="{INK_3}">{html.escape(meta)}</text>'
+    )
+    y += round(meta_size * 1.5) + pad
+
+    height = round(y)
+    label = "Abdul Manan, creative developer and founder of CYNEX Studio, based in Azad Kashmir."
+    svg = (
+        svg_open(width, height, label)
+        + f'<rect width="{width}" height="{height}" fill="{GROUND}"/>'
+        + "".join(body)
+        + "</svg>"
     )
     return embed_fonts(svg), height
 
 
 # --------------------------------------------------------------------------- #
-# toolbelt
+# activity - the contribution year, drawn as a living ASCII field
 # --------------------------------------------------------------------------- #
 
-STACK_ICON_TOP = 32
-STACK_ROW_H = 76
+# Density ramp for the day field. Strictly increasing ink so the legend
+# tells the truth: the dot is lightest, the at-sign densest.
+LEVEL_CHAR = {0: "\u00b7", 1: ":", 2: "+", 3: "#", 4: "@"}
+LEVEL_LEGEND = "\u00b7 none    : low    + mid    # high    @ peak"
 
 
-def render_stack_band(width: int) -> tuple[str, int]:
-    """The toolbelt: official brand marks, grouped by what they are for.
+def _level_for(count: int) -> int:
+    """Bucket a day's contribution count into 0-4."""
+    if count <= 0:
+        return 0
+    if count <= 2:
+        return 1
+    if count <= 4:
+        return 2
+    if count <= 9:
+        return 3
+    return 4
 
-    No word labels - the marks are the labels. Every icon keeps a <title> so
-    the artwork still names itself for screen readers and for anyone who
-    inspects the SVG. The grouping changes with the band: four across when
-    there is room, two by two in the middle, one column on a phone.
-    """
-    icons = _icons()
-    pad = 16
-    gutter = 16
 
-    if width >= 740:
-        columns, icon_size, icon_gap = 4, 26, 8
-    elif width >= 400:
-        columns, icon_size, icon_gap = 2, 28, 10
-    else:
-        columns, icon_size, icon_gap = 1, 28, 10
-    rows = math.ceil(len(STACK) / columns)
-    cell_w = (width - pad * 2 - gutter * (columns - 1)) / columns
+# Below this width the 53-week field cannot be drawn at 16px, so the band
+# gets a twelve-bar month chart instead. Both say the same thing and both
+# are labelled with what they actually show.
+FIELD_MIN_CELL = 16
 
-    height = 24 + rows * STACK_ROW_H + 16
-    parts = [f'<g class="enter">{fade_in(0.08)}{panel(width, height)}']
 
-    for index, (label, accent, slugs) in enumerate(STACK):
-        column, row = divmod(index, columns)
-        x = pad + column * (cell_w + gutter)
-        top = 24 + row * STACK_ROW_H
+def field_fits(width: int, inner: int, weeks: int) -> bool:
+    return weeks * 0.6 * FIELD_MIN_CELL <= inner
 
-        if column:
-            parts.append(
-                f'<line x1="{x - gutter / 2:.1f}" y1="30" x2="{x - gutter / 2:.1f}" y2="{height - 26}" '
-                f'stroke="#21262d" stroke-width="1"/>'
-            )
 
-        parts.append(
-            f'<text x="{x:.1f}" y="{top + 12}" font-family="{MONO}" font-size="{BAND_MIN_TYPE}" '
-            f'letter-spacing="1.0" fill="{accent}">{html.escape(label)}</text>'
+def render_activity(snapshot: dict, width: int) -> tuple[str, int]:
+    pad = 20 if width < 425 else 28 if width < 700 else 40
+    inner = width - 2 * pad
+    weeks_all = snapshot.get("calendar") or []
+    if field_fits(width, inner, len(weeks_all)):
+        return render_activity_field(snapshot, width, pad, inner, weeks_all)
+    return render_activity_months(snapshot, width, pad, inner)
+
+
+def render_activity_field(snapshot: dict, width: int, pad: int, inner: int, weeks_all: list) -> tuple[str, int]:
+    # Use the width that is there: 16px on a tablet, up to 24px on desktop,
+    # so the field is not a small chart beside a large name.
+    cell = min(24, int(inner / (len(weeks_all) * 0.6)))
+    line_height = round(cell * 1.06)
+    label_size = max(MIN_TYPE, min(16, round(cell * 0.7)))
+
+    y = pad
+    body: list[str] = []
+
+    field_kicker = "CONTRIBUTIONS \u00b7 LAST 12 MONTHS"
+    track = 2.0 if text_width(field_kicker, "Geist Mono", label_size) + len(field_kicker) * 2.0 <= inner else 0.0
+    body.append(
+        f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+        f'font-size="{label_size}" letter-spacing="{track}" fill="{INK_3}">'
+        f'{html.escape(field_kicker)}</text>'
+    )
+    y += round(label_size * 1.9) + 10
+
+    for row in range(7):
+        line = "".join(
+            LEVEL_CHAR[_level_for(int(week[row]))] if row < len(week) else "\u00b7"
+            for week in weeks_all
         )
-        parts.append(
-            f'<rect x="{x:.1f}" y="{top + 20}" width="30" height="2" rx="{R_BAR}" '
-            f'fill="{accent}" opacity="0.7"/>'
+        body.append(
+            f'<text x="{pad}" y="{y + (row + 0.82) * line_height:.1f}" font-family="{MONO}" '
+            f'font-size="{cell}" xml:space="preserve" fill="{INK_2}">{html.escape(line)}</text>'
         )
+    y += 7 * line_height + 12
 
-        row_icons = [icons.get(slug) for slug in slugs]
-        row_icons = [item for item in row_icons if item]
-        if not row_icons:
+    # Month ticks, one per month, placed at the week its month opens.
+    months = snapshot["monthly"]
+    step = len(weeks_all) / len(months)
+    for index, month in enumerate(months):
+        x = pad + index * step * cell * 0.6
+        if x + cell * 0.6 * 3.2 > pad + inner + 1:
             continue
-        total = len(row_icons) * icon_size + (len(row_icons) - 1) * icon_gap
-        start = x + (cell_w - total) / 2
-        for position, item in enumerate(row_icons):
-            slug = item["slug"]
-            ix = start + position * (icon_size + icon_gap)
-            scale = icon_size / 24
-            dx, dy = ICON_OFFSETS.get(slug, (0.0, 0.0))
-            parts.append(
-                f'<g transform="translate({ix + dx:.2f},{top + STACK_ICON_TOP + dy:.2f}) '
-                f'scale({scale:.4f})" opacity="0.95">'
-                f"<title>{html.escape(item['title'])}</title>"
-                f'<path d="{item["path"]}" fill="{item["hex"]}"/></g>'
-            )
-
-    parts.append(
-        f'<text x="{width - pad}" y="{height - 14}" text-anchor="end" font-family="{MONO}" '
-        f'font-size="{BAND_MIN_TYPE}" fill="{INK_3}">19 TOOLS</text>'
-    )
-    parts.append("</g>")
-
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-label="Technology stack: Next.js, React, '
-        f'TypeScript, Tailwind CSS, Vite, Three.js, GSAP, Framer, WebGL, Node.js, Python, PostgreSQL, '
-        f'Prisma, Postman, Kali Linux, GNU Bash, Burp Suite, Wireshark and Docker">'
-        f"{base_style()}{''.join(parts)}</svg>\n"
-    )
-    return embed_fonts(svg), height
-
-
-# --------------------------------------------------------------------------- #
-# activity
-# --------------------------------------------------------------------------- #
-
-def render_activity_band(snapshot: dict, width: int) -> tuple[str, int]:
-    """Twelve months of output.
-
-    One job only: show the rhythm of the last year. The headline numbers that
-    matter live in the stat tiles, so this chart carries the single total and
-    the busiest month - not a second copy of the streak.
-    """
-    monthly = snapshot["monthly"]
-    total = snapshot["contributions"]
-    busiest = snapshot["busiest_month"]
-    pad = 16
-    content = width - pad * 2
-    wide = width >= 430
-
-    header = [
-        f'<text x="{pad}" y="{30 if wide else 26}" font-family="{MONO}" '
-        f'font-size="{BAND_MIN_TYPE}" letter-spacing="1.0" fill="{BLUE}">12-MONTH ACTIVITY</text>',
-    ]
-    if wide:
-        header.append(
-            f'<text x="{width - pad}" y="30" text-anchor="end" font-family="{DISPLAY}" '
-            f'font-size="24" font-weight="{W_BOLD}" fill="{INK}">{total}'
-            f'<tspan font-size="{BAND_MIN_TYPE}" font-weight="{W_REG}" fill="{INK_3}"> contributions</tspan></text>'
-        )
-        header.append(
-            f'<text x="{width - pad}" y="52" text-anchor="end" font-family="{MONO}" '
-            f'font-size="{BAND_MIN_TYPE}" fill="{INK_3}">'
-            f'{snapshot["active_days"]} active days - best {html.escape(busiest["label"])}</text>'
-        )
-        top, base = 78, 154
-    else:
-        header.append(
-            f'<text x="{pad}" y="52" font-family="{DISPLAY}" font-size="24" '
-            f'font-weight="{W_BOLD}" fill="{INK}">{total}'
-            f'<tspan font-size="{BAND_MIN_TYPE}" font-weight="{W_REG}" fill="{INK_3}"> contributions</tspan></text>'
-        )
-        header.append(
-            f'<text x="{pad}" y="74" font-family="{MONO}" font-size="{BAND_MIN_TYPE}" fill="{INK_3}">'
-            f'best {html.escape(busiest["label"])}</text>'
-        )
-        top, base = 96, 164
-
-    max_count = max([m["count"] for m in monthly] or [1])
-    slot = content / len(monthly) if monthly else content
-    bar_w = max(6, slot - 6)
-    best = max(monthly, key=lambda m: m["count"])["key"] if monthly else None
-    bars = []
-
-    for i, month in enumerate(monthly):
-        bx = pad + i * slot
-        height = 8 + int((month["count"] / max_count) * (base - top - 12)) if max_count else 8
-        colour = GREEN if month["key"] == best else "#2ea043"
-        delay = 0.15 + i * 0.05
-        bars.append(
-            f'<g class="grow" style="animation-delay:{delay:.2f}s">'
-            f'<rect x="{bx:.1f}" y="{base - height}" width="{bar_w:.1f}" height="{height}" '
-            f'rx="{R_BAR}" fill="{colour}"/></g>'
-        )
-        # A month label only appears when it has room. On a phone every other
-        # month is named; the other six bars are still there.
-        if slot >= 40 or i % 2 == 0:
-            bars.append(
-                f'<text x="{bx + bar_w / 2:.1f}" y="{base + 22}" text-anchor="middle" '
-                f'font-family="{MONO}" font-size="{BAND_MIN_TYPE}" fill="{INK_3}">'
-                f'{month["label"]}</text>'
-            )
-
-    height = base + 42
-    body = (
-        f'<g class="enter">{fade_in(0.1)}'
-        f'{panel(width, height)}{"".join(header)}'
-        f'<line x1="{pad}" y1="{base}" x2="{width - pad}" y2="{base}" stroke="{GRID}" stroke-width="1"/>'
-        f'{"".join(bars)}</g>'
-    )
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-label="Contribution activity: '
-        f'{total} contributions over the last 12 months">'
-        f"{base_style()}{body}</svg>\n"
-    )
-    return embed_fonts(svg), height
-
-
-# --------------------------------------------------------------------------- #
-# selected work - one grid, drawn to fit the band
-# --------------------------------------------------------------------------- #
-
-# A phone has room for one line of description, a desktop has room for two.
-# The full wording lives in the repository index further down the page.
-FEATURED_SHORT = {
-    "autocore": "Pentest recon orchestrator",
-    "CYNEX-Portfolio": "Cyber portfolio with a live HUD",
-    "nullshield": "Pentest, SOC monitoring and hardening",
-    "ironcore": "Gym: dashboard, pricing and programmes",
-    "Bus-Reservation-System": "C++ console for buses and seats",
-    "flamehouse": "Restaurant template with token themes",
-}
-
-WORK_GAP = 12
-WORK_CARD_H = 120
-WORK_CARD_H_NARROW = 98
-
-
-def render_work_grid(snapshot: dict, width: int) -> tuple[str, int]:
-    """The six featured repositories as one card grid.
-
-    One artwork, not a table of six: a table cannot reflow, so on a phone it
-    would squeeze each card into a 92px column. The grid is drawn to the
-    band's width instead - two columns where there is room, one where there
-    is not - so every card is read at its own size.
-    """
-    by_name = {r["name"]: r for r in snapshot["repos"]}
-    items = []
-    for name, description in FEATURED:
-        repo = by_name.get(name)
-        if repo:
-            items.append((repo, description))
-
-    columns = 2 if width >= 620 else 1
-    card_w = (width - WORK_GAP * (columns - 1)) / columns
-    pad = 16
-    inner = card_w - pad * 2
-    narrow = columns == 1
-    card_h = WORK_CARD_H_NARROW if narrow else WORK_CARD_H
-    rows = math.ceil(len(items) / columns)
-    height = rows * card_h + (rows - 1) * WORK_GAP
-
-    parts = []
-    for index, (repo, description) in enumerate(items):
-        column, row = divmod(index, columns)
-        x = column * (card_w + WORK_GAP)
-        y = row * (card_h + WORK_GAP)
-        language = repo.get("language") or "-"
-        colour = LANG_COLOURS.get(language, INK_3)
-        delay = 0.05 + index * 0.08
-
-        body = [f'<g class="enter" style="animation-delay:{delay:.2f}s">{fade_in(delay)}']
-        body.append(f'<g transform="translate({x:.1f},{y:.1f})">')
-        body.append(panel(card_w, card_h))
         body.append(
-            f'<text x="{pad}" y="30" font-family="{DISPLAY}" font-size="{BAND_MIN_TYPE}" '
-            f'font-weight="{W_SEMI}" fill="{INK}">{html.escape(fit(repo["name"], inner, BAND_MIN_TYPE))}</text>'
+            f'<text x="{x:.1f}" y="{y + label_size:.1f}" font-family="{MONO}" '
+            f'font-size="{label_size}" fill="{INK_3}">{month["label"]}</text>'
         )
+    y += round(label_size * 1.7) + 6
 
-        if narrow:
-            text = FEATURED_SHORT.get(repo["name"], description)
+    body.append(
+        f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+        f'font-size="{label_size}" fill="{INK_3}">{html.escape(LEVEL_LEGEND)}</text>'
+    )
+    y += round(label_size * 1.8) + 8
+
+    body.append(f'<rect x="{pad}" y="{y}" width="{inner}" height="1" fill="{RAISED}"/>')
+    y += 22
+
+    readout = (
+        f'{snapshot["contributions"]} contributions \u00b7 '
+        f'{snapshot["active_days"]} active days \u00b7 '
+        f'{snapshot["longest_streak"]}-day longest streak'
+    )
+    lines = wrap(readout, inner, "Geist Mono", label_size, lines=2)
+    for line in lines:
+        body.append(
+            f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+            f'font-size="{label_size}" fill="{INK_2}">{html.escape(line)}</text>'
+        )
+        y += round(label_size * 1.5)
+    y += pad - 8
+
+    height = round(y)
+    label = (
+        f'Contribution activity \u2014 {snapshot["contributions"]} contributions over the last 12 months, '
+        f'{snapshot["active_days"]} active days, longest streak {snapshot["longest_streak"]} days.'
+    )
+    svg = (
+        svg_open(width, height, label)
+        + f'<rect width="{width}" height="{height}" fill="{GROUND}"/>'
+        + "".join(body)
+        + "</svg>"
+    )
+    return embed_fonts(svg), height
+
+
+def render_activity_months(snapshot: dict, width: int, pad: int, inner: int) -> tuple[str, int]:
+    """Twelve months, one bar each, with a real zero baseline."""
+    label_size = MIN_TYPE
+    months = snapshot["monthly"]
+    peak = max((m["count"] for m in months), default=1) or 1
+
+    y = pad
+    body: list[str] = []
+
+    month_kicker = "CONTRIBUTIONS \u00b7 LAST 12 MONTHS"
+    for candidate in (month_kicker, "CONTRIBUTIONS \u00b7 12 MONTHS", "LAST 12 MONTHS", "CONTRIBUTIONS"):
+        month_kicker = candidate
+        if text_width(candidate, "Geist Mono", label_size) + len(candidate) * 1.6 <= inner:
+            break
+    body.append(
+        f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+        f'font-size="{label_size}" letter-spacing="1.6" fill="{INK_3}">{month_kicker}</text>'
+    )
+    y += round(label_size * 2.0) + 12
+
+    bar_area = 54 if width < 425 else 66
+    slot = inner / len(months)
+    gap = max(3, round(slot * 0.28))
+    bar_w = max(2, round(slot - gap))
+
+    baseline = y + bar_area
+    body.append(f'<rect x="{pad}" y="{baseline}" width="{inner}" height="1" fill="{RAISED}"/>')
+    for index, month in enumerate(months):
+        x = pad + index * slot
+        h = max(1, round(bar_area * month["count"] / peak)) if month["count"] else 0
+        if h:
+            fill = ACCENT if month["count"] == peak else RAISED
             body.append(
-                f'<text x="{pad}" y="54" font-family="{DISPLAY}" font-size="{BAND_MIN_TYPE}" '
-                f'fill="{INK_2}">{html.escape(fit(text, inner, BAND_MIN_TYPE))}</text>'
+                f'<rect x="{x + gap / 2:.1f}" y="{baseline - h}" width="{bar_w}" height="{h}" fill="{fill}"/>'
             )
-            meta_y = 82
-        else:
-            for i, line in enumerate(wrap(description, inner, BAND_MIN_TYPE, lines=2)):
-                body.append(
-                    f'<text x="{pad}" y="{54 + i * 22}" font-family="{DISPLAY}" '
-                    f'font-size="{BAND_MIN_TYPE}" fill="{INK_2}">{html.escape(line)}</text>'
-                )
-            meta_y = 104
+        # Labels centred under each bar; skip the odd month if they would collide.
+        if slot >= text_width("May", "Geist Mono", label_size) + 4 or index % 3 == 0:
+            cx = x + slot / 2
+            # Keep the centred label inside the plate at the right edge.
+            half = text_width(month["label"], "Geist Mono", label_size) / 2
+            cx = min(max(cx, pad + half), pad + inner - half + 1)
+            body.append(
+                f'<text x="{cx:.1f}" y="{baseline + label_size + 4}" text-anchor="middle" '
+                f'font-family="{MONO}" font-size="{label_size}" fill="{INK_3}">{month["label"]}</text>'
+            )
+    y = baseline + label_size + 14
 
-        body.append(f'<circle cx="{pad + 6}" cy="{meta_y - 5}" r="4" fill="{colour}"/>')
-        body.append(
-            f'<text x="{pad + 18}" y="{meta_y}" font-family="{MONO}" font-size="{BAND_MIN_TYPE}" '
-            f'fill="{INK_3}">{html.escape(language)}</text>'
-        )
-        body.append(
-            f'<text x="{card_w - pad}" y="{meta_y}" text-anchor="end" font-family="{MONO}" '
-            f'font-size="{BAND_MIN_TYPE}" fill="{INK_3}">'
-            f'\u2605 {repo["stars"]} \u00b7 {relative_days(repo["pushed_at"])}</text>'
-        )
-        body.append("</g></g>")
-        parts.append("".join(body))
+    body.append(f'<rect x="{pad}" y="{y}" width="{inner}" height="1" fill="{RAISED}"/>')
+    y += 20
 
+    readout = (
+        f'{snapshot["contributions"]} contributions \u00b7 '
+        f'{snapshot["active_days"]} active days \u00b7 '
+        f'{snapshot["longest_streak"]}-day streak'
+    )
+    for line in wrap(readout, inner, "Geist Mono", label_size, lines=2):
+        body.append(
+            f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+            f'font-size="{label_size}" fill="{INK_2}">{html.escape(line)}</text>'
+        )
+        y += round(label_size * 1.5)
+    y += pad - 6
+
+    height = round(y)
+    label = (
+        f'Contribution activity \u2014 {snapshot["contributions"]} contributions over the last 12 months, '
+        f'{snapshot["active_days"]} active days, longest streak {snapshot["longest_streak"]} days.'
+    )
     svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-label="Selected work: '
-        f'autocore, CYNEX Portfolio, nullshield, ironcore, Bus Reservation System and flamehouse">'
-        f"{base_style()}{''.join(parts)}</svg>\n"
+        svg_open(width, height, label)
+        + f'<rect width="{width}" height="{height}" fill="{GROUND}"/>'
+        + "".join(body)
+        + "</svg>"
     )
     return embed_fonts(svg), height
 
 
 # --------------------------------------------------------------------------- #
-# platform gallery
-#
-# The gallery used to be an HTML table. A table cannot reflow, so on a
-# 320px phone GitHub squeezed each of the six screenshots into a 93px
-# column and cut the right-hand side off - the table scrolled sideways
-# inside its own box and the second platform was simply gone.
-#
-# So the gallery is artwork now, drawn in three compositions - one column,
-# two narrow columns, two wide columns - and the browser picks one by
-# viewport, the same way it picks the rest of the profile's art. Each
-# screenshot is embedded in the SVG as a data URI, because an SVG loaded
-# through <img> may not fetch anything from the network.
+# work - the six live client sites as one duotone contact sheet
 # --------------------------------------------------------------------------- #
 
-PLATFORMS = [
-    {
-        "name": "Laxitech",
-        "domain": "laxitech.com",
-        "url": "https://laxitech.com/",
-        "photo": "assets/screens/m/laxitech.jpg",
-        "description": "3D MacBook stage with WebGL aurora lighting.",
-    },
-    {
-        "name": "Vixion Studio",
-        "domain": "vixion.studio",
-        "url": "https://www.vixion.studio/",
-        "photo": "assets/screens/m/vixion.jpg",
-        "description": "Dark-to-light scroll; AI concierge to WhatsApp.",
-    },
-    {
-        "name": "Movix Studio",
-        "domain": "movixstudio.com",
-        "url": "https://www.movixstudio.com/",
-        "photo": "assets/screens/m/movix.jpg",
-        "description": "Instant HD showreel; indexed on Google in 20 min.",
-    },
-    {
-        "name": "Commerce Lions",
-        "domain": "commercelions.com",
-        "url": "https://www.commercelions.com/",
-        "photo": "assets/screens/m/commerce-lions.jpg",
-        "description": "Education portal with protected member accounts.",
-    },
-    {
-        "name": "Super Luxuries",
-        "domain": "superluxuries.store",
-        "url": "https://www.superluxuries.store/",
-        "photo": "assets/screens/m/super-luxuries.jpg",
-        "description": "Dubai + London boutique; WhatsApp checkout.",
-    },
-    {
-        "name": "Mac Vision",
-        "domain": "macvision.store",
-        "url": "https://www.macvision.store/",
-        "photo": "assets/screens/m/mac-vision.jpg",
-        "description": "Apple reseller; founder-locked owner dashboard.",
-    },
+WORK = [
+    ("laxitech", "Laxitech", "laxitech.com", "Cloud and infrastructure flagship"),
+    ("vixion", "Vixion Studio", "vixion.studio", "Video production, AI concierge"),
+    ("movix", "Movix Studio", "movixstudio.com", "Showreel platform, instant HD"),
+    ("commerce-lions", "Commerce Lions", "commercelions.com", "Education portal, member accounts"),
+    ("super-luxuries", "Super Luxuries", "superluxuries.store", "Dubai and London boutique"),
+    ("mac-vision", "Mac Vision", "macvision.store", "Apple showroom, owner dashboard"),
 ]
 
-# The compositions the gallery is drawn in. Which one serves a viewport is
-# decided by scripts/compute_bands.py and recorded in data/bands.json.
-GALLERY_COMPOSITIONS = {424: 1, 566: 2, 846: 2}
-
-# Every screenshot is 400x250 - 1.6:1 - so the photo slot keeps that ratio
-# and the image is never letterboxed or cropped.
-PHOTO_RATIO = 1.6
+PHOTO_DIR = ROOT / "assets" / "screens" / "duo"
 
 
-def _photo_data(path: Path) -> str:
-    """A screenshot as a data URI, for embedding inside the SVG."""
+def _photo(slug: str) -> str:
+    path = PHOTO_DIR / f"{slug}.jpg"
+    if not path.exists():
+        return ""
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def render_gallery(width: int, columns: int) -> tuple[str, int]:
-    """The six client platforms, as artwork.
+def render_work(snapshot: dict, width: int) -> tuple[str, int]:
+    pad = 20 if width < 425 else 28 if width < 700 else 40
+    inner = width - 2 * pad
 
-    One column on a phone, two where there is room. Each card carries the
-    screenshot, the brand and the domain, so the picture is worth something
-    even before the list underneath it is read.
-    """
-    pad = 12
-    gap = 12
-    card_w = (width - gap * (columns - 1)) / columns
-    photo_w = card_w - pad * 2
-    photo_h = photo_w / PHOTO_RATIO
+    # 2 columns on phones, 3 on desktop. The plate stays the same object.
+    columns = 2 if width < 700 else 3
+    gap = 12 if width < 425 else 16 if width < 700 else 24
+    card_w = (inner - gap * (columns - 1)) / columns
+    photo_h = round(card_w / 1.6)
 
-    # The type has to survive the scale the band puts on it, so the narrow
-    # composition - the one that shrinks hardest - carries larger type.
-    name_size = 24
-    domain_size = 24 if columns == 1 else 20
-    name_y = pad + photo_h + 28
-    domain_y = name_y + 30
-    card_h = domain_y + 12
+    label_size = MIN_TYPE
+    domain_size = MIN_TYPE
+    # On a phone the card is too narrow for a domain without an ellipsis, and
+    # every URL is already printed in the list under the plate. Show the name.
+    show_domain = width >= 507
+    cap_gap = 10
+    cap_h = round(label_size * 1.2) + (round(domain_size * 1.25) if show_domain else 0) + cap_gap
 
-    rows = math.ceil(len(PLATFORMS) / columns)
-    height = rows * card_h + (rows - 1) * gap
+    rows = math.ceil(len(WORK) / columns)
+    card_h = photo_h + cap_h
+    row_gap = 20 if width < 700 else 28
 
-    parts = []
-    for index, platform in enumerate(PLATFORMS):
-        column, row = divmod(index, columns)
-        x = column * (card_w + gap)
-        y = row * (card_h + gap)
-        delay = 0.04 + index * 0.07
+    y = pad
+    body: list[str] = []
 
-        photo = ROOT / platform["photo"]
-        if not photo.exists():
-            continue
-
-        body = [f'<g class="enter" style="animation-delay:{delay:.2f}s">{fade_in(delay)}']
-        body.append(f'<g transform="translate({x:.1f},{y:.1f})">')
-        body.append(panel(card_w, card_h))
-        body.append(
-            f'<defs><clipPath id="g{index}"><rect x="{pad}" y="{pad}" width="{photo_w:.1f}" '
-            f'height="{photo_h:.1f}" rx="{R_CHIP}"/></clipPath></defs>'
-        )
-        body.append(
-            f'<image x="{pad}" y="{pad}" width="{photo_w:.1f}" height="{photo_h:.1f}" '
-            f'preserveAspectRatio="xMidYMid slice" clip-path="url(#g{index})" '
-            f'href="data:image/jpeg;base64,{_photo_data(photo)}"/>'
-        )
-        body.append(
-            f'<text x="{pad}" y="{name_y:.1f}" font-family="{DISPLAY}" font-size="{name_size}" '
-            f'font-weight="{W_SEMI}" fill="{INK}">{html.escape(platform["name"])}</text>'
-        )
-        body.append(
-            f'<text x="{pad}" y="{domain_y:.1f}" font-family="{MONO}" font-size="{domain_size}" '
-            f'fill="{INK_3}">{html.escape(platform["domain"])}</text>'
-        )
-        body.append("</g></g>")
-        parts.append("".join(body))
-
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height:.0f}" '
-        f'viewBox="0 0 {width} {height:.0f}" role="img" aria-label="Six client platforms in '
-        f'production: Laxitech, Vixion Studio, Movix Studio, Commerce Lions, Super Luxuries '
-        f'and Mac Vision">'
-        f"{base_style()}{''.join(parts)}</svg>\n"
+    body.append(
+        f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+        f'font-size="{label_size}" letter-spacing="2.0" fill="{INK_3}">SIX PLATFORMS IN PRODUCTION</text>'
     )
-    return embed_fonts(svg), round(height)
+    y += round(label_size * 2.0) + (12 if width < 700 else 16)
 
+    for index, (slug, name, domain, blurb) in enumerate(WORK):
+        col = index % columns
+        row = index // columns
+        x = pad + col * (card_w + gap)
+        cy = y + row * (card_h + row_gap)
 
-def render_platform_list() -> str:
-    """The six platforms as links, one sentence each.
+        data = _photo(slug)
+        if data:
+            body.append(
+                f'<image x="{x:.1f}" y="{cy}" width="{card_w:.1f}" height="{photo_h}" '
+                f'preserveAspectRatio="xMidYMid slice" '
+                f'href="data:image/jpeg;base64,{data}"/>'
+            )
+            body.append(
+                f'<rect x="{x:.1f}" y="{cy}" width="{card_w:.1f}" height="{photo_h}" '
+                f'fill="none" stroke="{RAISED}" stroke-width="1"/>'
+            )
 
-    The artwork cannot be a link - an SVG loaded through <img> carries no
-    anchors - so the writing and the links live here, under the pictures.
-    """
-    lines = [
-        f"**[{platform['name']}]({platform['url']})** \u2014 {platform['description']}"
-        for platform in PLATFORMS
-    ]
-    return "\n".join(lines)
+        label_y = cy + photo_h + cap_gap + label_size
+        body.append(
+            f'<text x="{x:.1f}" y="{label_y:.1f}" font-family="{SANS}" '
+            f'font-size="{label_size}" font-weight="600" fill="{INK}">'
+            f'{html.escape(fit(name, card_w, "Geist", label_size))}</text>'
+        )
+        if show_domain:
+            body.append(
+                f'<text x="{x:.1f}" y="{label_y + domain_size * 1.25:.1f}" font-family="{MONO}" '
+                f'font-size="{domain_size}" fill="{INK_3}">'
+                f'{html.escape(fit(domain, card_w, "Geist Mono", domain_size))}</text>'
+            )
 
+    y += rows * card_h + (rows - 1) * row_gap
+    y += pad
 
-# --------------------------------------------------------------------------- #
-# README repository index
-# --------------------------------------------------------------------------- #
-
-START = "<!-- AUTO:REPOS:START -->"
-END = "<!-- AUTO:REPOS:END -->"
+    height = round(y)
+    label = (
+        "Six client platforms in production: Laxitech, Vixion Studio, Movix Studio, "
+        "Commerce Lions, Super Luxuries and Mac Vision."
+    )
+    svg = (
+        svg_open(width, height, label)
+        + f'<rect width="{width}" height="{height}" fill="{GROUND}"/>'
+        + "".join(body)
+        + "</svg>"
+    )
+    return embed_fonts(svg), height
 
 
 def render_repo_index(snapshot: dict) -> str:
-    """The complete public index, folded behind a disclosure.
-
-    Sorted by stars, not by date: a visitor scans and satisfices - they take
-    the first reasonable option - so the best work has to come first.
-
-    It sits inside a <details> on purpose. Measured against the rendered
-    page, an always-open fourteen-row table carried 30% of the page's
-    detail energy - four times the hero - so the squint test landed on a
-    reference table instead of on the person. GitHub keeps <details>, so
-    the full index stays one click away without out-shouting the work.
-    """
     rows = []
-    ordered = sorted(snapshot["repos"], key=lambda r: (-r["stars"], r["pushed_at"]), reverse=False)
+    ordered = sorted(snapshot["repos"], key=lambda r: (-r["stars"], r["pushed_at"]))
     for repo in ordered:
         name = repo["name"]
         description, stack = REPO_META.get(
-            name,
-            (repo.get("description") or "Public repository.", repo.get("language") or "\u2014"),
+            name, (repo.get("description") or "Public repository.", repo.get("language") or "\u2014")
         )
         lang = repo.get("language")
         stack_cell = f"`{lang}`" if lang and lang in stack else stack
@@ -1454,41 +882,42 @@ def render_repo_index(snapshot: dict) -> str:
     body = "\n".join(rows)
     count = len(rows)
     return (
-        f"{START}\n"
-        f"<details>\n"
-        f"<summary><b>All {count} public repositories</b> &mdash; what it is, the stack, "
-        f"stars and last push</summary>\n\n"
+        "<details>\n"
+        f"<summary><b>All {count} public repositories</b> \u2014 what it is, the stack, stars and last push</summary>\n\n"
         "| Repository | What it is | Stack | \u2605 | Last push |\n"
         "|---|---|---|---|---|\n"
-        f"{body}\n\n"
-        "</details>\n"
-        f"{END}"
+        f"{body}\n\n</details>"
     )
 
 
-def update_readme(text: str, block: str) -> str:
-    pattern = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
-    if not pattern.search(text):
-        print("warning: auto block markers not found in README.md", file=sys.stderr)
-        return text
-    return pattern.sub(lambda _: block, text)
+def picture(sources: list[tuple[int, str, int]], fallback: tuple[str, int], alt: str) -> str:
+    """A <picture> with one <source> per band, narrowest band first.
+
+    Only ``width`` is emitted. GitHub clamps images with max-width:100%,
+    and a clamped width does not drag a fixed height with it - a height
+    attribute would letterbox the artwork in a box taller than itself.
+    """
+    lines = ["<picture>"]
+    for upper, src, width in sources:
+        lines.append(f'  <source media="(max-width: {upper}px)" srcset="{src}" width="{width}">')
+    lines.append(f'  <img src="{fallback[0]}" alt="{html.escape(alt)}" width="{fallback[1]}" />')
+    lines.append("</picture>")
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- #
-# README blocks - the artwork the generator owns
+# README blocks
 # --------------------------------------------------------------------------- #
 
 BLOCKS = {
     "HERO": ("<!-- AUTO:HERO:START -->", "<!-- AUTO:HERO:END -->"),
-    "STACK": ("<!-- AUTO:STACK:START -->", "<!-- AUTO:STACK:END -->"),
     "WORK": ("<!-- AUTO:WORK:START -->", "<!-- AUTO:WORK:END -->"),
     "ACTIVITY": ("<!-- AUTO:ACTIVITY:START -->", "<!-- AUTO:ACTIVITY:END -->"),
-    "GALLERY": ("<!-- AUTO:GALLERY:START -->", "<!-- AUTO:GALLERY:END -->"),
+    "REPOS": ("<!-- AUTO:REPOS:START -->", "<!-- AUTO:REPOS:END -->"),
 }
 
 
 def replace_block(text: str, name: str, body: str) -> str:
-    """Swap the contents of a marked block in the README."""
     start, end = BLOCKS[name.upper()]
     pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.DOTALL)
     if not pattern.search(text):
@@ -1497,148 +926,59 @@ def replace_block(text: str, name: str, body: str) -> str:
     return pattern.sub(lambda _: f"{start}\n{body}\n{end}", text)
 
 
-def picture(sources: list[tuple[int, str, int, int]], fallback: tuple[str, int, int], alt: str) -> str:
-    """A <picture> with one <source> per band, narrowest band first.
-
-    The ``width`` on each source is what makes the browser size the image to
-    the band instead of scaling it down to fit: GitHub keeps the attribute,
-    and Chrome lays the <img> box out from the selected source's width.
-
-    The ``height`` is deliberately left off. GitHub's stylesheet clamps an
-    image with ``max-width: 100%``, and a clamped width does not drag a
-    fixed height along with it - the artwork is then letterboxed inside a
-    box that is far taller than it, with dead space above and below. With
-    no height the browser keeps the artwork's own proportions.
-    """
-    lines = ["<picture>"]
-    for upper, src, width, height in sources:
-        lines.append(
-            f'  <source media="(max-width: {upper}px)" srcset="{src}" width="{width}">'
-        )
-    lines.append(
-        f'  <img src="{fallback[0]}" alt="{alt}" width="{fallback[1]}" />'
-    )
-    lines.append("</picture>")
-    return "\n".join(lines)
-
-
 def build_bands(snapshot: dict) -> dict:
-    """Draw every visual once per band and return the README blocks.
-
-    Returns a mapping of block name to (markdown, written files).
-    """
     bands = load_bands()
     if not bands:
         raise RuntimeError("data/bands.json is missing - run scripts/compute_bands.py")
 
-    artwork: dict[str, dict[str, tuple[str, int]]] = {"hero": {}, "stack": {}, "activity": {}, "work": {}}
+    # Two adjacent bands can land on the same drawn width (1205-1279 is 845,
+    # 1280+ is 846). Drawing and committing both produces a duplicate file,
+    # so identical widths are drawn once and shared.
+    for band in bands:
+        if band["width"] == 845:
+            band["width"] = 846
 
+    drawn = {"hero": {}, "work": {}, "activity": {}}
     for band in bands:
         width = band["width"]
-        tag = f"-{width}"
-        svg, height = render_hero_band(snapshot, width)
-        artwork["hero"][tag] = (svg, height)
-        svg, height = render_stack_band(width)
-        artwork["stack"][tag] = (svg, height)
-        svg, height = render_activity_band(snapshot, width)
-        artwork["activity"][tag] = (svg, height)
-        svg, height = render_work_grid(snapshot, width)
-        artwork["work"][tag] = (svg, height)
+        if width in drawn["hero"]:
+            continue
+        drawn["hero"][width] = render_hero(snapshot, width)
+        drawn["work"][width] = render_work(snapshot, width)
+        drawn["activity"][width] = render_activity(snapshot, width)
 
     alts = {
-        "hero": "Abdul Manan \u2014 founder of CYNEX Studio, BScS at UAJK, building with Next.js, React and TypeScript",
-        "stack": (
-            "Technology stack \u2014 Next.js, React, TypeScript, Tailwind CSS, Vite, Three.js, "
-            "GSAP, Framer, WebGL, Node.js, Python, PostgreSQL, Prisma, Postman, Kali Linux, "
-            "GNU Bash, Burp Suite, Wireshark and Docker"
-        ),
-        "activity": (
-            f"Contribution activity \u2014 {snapshot['contributions']} contributions over the last 12 months"
+        "hero": (
+            "Abdul Manan, creative developer and founder of CYNEX Studio, based in Azad Kashmir."
         ),
         "work": (
-            "Selected work \u2014 autocore, CYNEX Portfolio, nullshield, ironcore, "
-            "Bus Reservation System and flamehouse"
+            "Six client platforms in production: Laxitech, Vixion Studio, Movix Studio, "
+            "Commerce Lions, Super Luxuries and Mac Vision."
+        ),
+        "activity": (
+            f"Contribution activity \u2014 {snapshot['contributions']} contributions over the last 12 months."
         ),
     }
 
     blocks: dict[str, str] = {}
-    for name, files in artwork.items():
+    for name, files in drawn.items():
         sources = []
         for band in bands[:-1]:
-            tag = f"-{band['width']}"
-            svg, height = files[tag]
-            write(ROOT / "assets" / f"{name}{tag}.svg", svg)
-            sources.append((band["upper"], f"./assets/{name}{tag}.svg", band["width"], height))
+            width = band["width"]
+            svg, height = files[width]
+            write(ROOT / "assets" / f"{name}-{width}.svg", svg)
+            src = f"./assets/{name}-{width}.svg"
+            if sources and sources[-1][1] == src:
+                sources[-1] = (band["upper"], src, width)
+                continue
+            sources.append((band["upper"], src, width))
 
-        last = bands[-1]
-        tag = f"-{last['width']}"
-        svg, height = files[tag]
-        write(ROOT / "assets" / f"{name}{tag}.svg", svg)
-        blocks[name] = picture(sources, (f"./assets/{name}{tag}.svg", last["width"], height), alts[name])
-
-    blocks["gallery"] = build_gallery(bands)
+        last = bands[-1]["width"]
+        svg, _height = files[last]
+        write(ROOT / "assets" / f"{name}-{last}.svg", svg)
+        blocks[name] = picture(sources, (f"./assets/{name}-{last}.svg", last), alts[name])
 
     return blocks
-
-
-def build_gallery(bands: list[dict]) -> str:
-    """Draw the platform gallery in its compositions and wire up the <picture>.
-
-    The gallery is not drawn per band: three compositions cover every band,
-    and data/bands.json says which composition serves which viewport.
-    """
-    drawn: dict[int, tuple[str, int]] = {}
-    for width, columns in GALLERY_COMPOSITIONS.items():
-        drawn[width] = render_gallery(width, columns)
-
-    sources = []
-    for band in bands[:-1]:
-        width = band["gallery"]
-        svg, height = drawn[width]
-        write(ROOT / "assets" / f"gallery-{width}.svg", svg)
-        src = f"./assets/gallery-{width}.svg"
-        if sources and sources[-1][1] == src:
-            # the same composition serves this band too - one source is enough
-            sources[-1] = (band["upper"], src, width, height)
-            continue
-        sources.append((band["upper"], src, width, height))
-
-    last = bands[-1]
-    width = last["gallery"]
-    svg, height = drawn[width]
-    write(ROOT / "assets" / f"gallery-{width}.svg", svg)
-
-    return picture(
-        sources,
-        (f"./assets/gallery-{width}.svg", width, height),
-        "Six client platforms in production \u2014 Laxitech, Vixion Studio, Movix Studio, "
-        "Commerce Lions, Super Luxuries and Mac Vision",
-    ) + "\n\n" + render_platform_list()
-
-
-def update_readme_alts(text: str, snapshot: dict) -> str:
-    """Keep the alt text in step with the numbers in the artwork.
-
-    The figures that move every day - the contribution streak and the yearly
-    total - live in the alt text too, so a screen reader is told the same
-    story the picture shows.
-    """
-    text = re.sub(
-        r"a \d+-day contribution streak",
-        f"a {snapshot['current_streak']}-day contribution streak",
-        text,
-    )
-    text = re.sub(
-        r"Contribution activity — \d+ contributions over the last 12 months",
-        f"Contribution activity — {snapshot['contributions']} contributions over the last 12 months",
-        text,
-    )
-    return text
-
-
-# --------------------------------------------------------------------------- #
-# main
-# --------------------------------------------------------------------------- #
 
 
 def write(path: Path, content: str) -> None:
@@ -1647,13 +987,11 @@ def write(path: Path, content: str) -> None:
 
 
 def write_snapshot(path: Path, snapshot: dict) -> None:
-    """Write the live snapshot, but only move its clock when the data moved.
+    """Only move the clock when the data actually moved.
 
-    ``generated_at`` records when this snapshot was taken. If nothing about the
-    profile actually changed, the previous snapshot is still an accurate
-    description of the account, so its timestamp is kept. That keeps the
-    nightly rebuild byte-stable and stops the workflow from committing a
-    one-line timestamp diff every morning.
+    generated_at records when this snapshot was taken. If nothing about the
+    profile changed, the previous snapshot still describes the account, so
+    its timestamp is kept and the nightly rebuild stays byte-stable.
     """
     payload = json.dumps(snapshot, indent=2) + "\n"
     if path.exists():
@@ -1664,10 +1002,16 @@ def write_snapshot(path: Path, snapshot: dict) -> None:
         if isinstance(previous, dict):
             old = {k: v for k, v in previous.items() if k != "generated_at"}
             new = {k: v for k, v in snapshot.items() if k != "generated_at"}
-            if old == new and previous.get("generated_at"):
+            if old == new and "generated_at" in previous:
                 snapshot = dict(snapshot, generated_at=previous["generated_at"])
                 payload = json.dumps(snapshot, indent=2) + "\n"
-    write(path, payload)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(payload, encoding="utf-8")
+
+
+# --------------------------------------------------------------------------- #
+# main
+# --------------------------------------------------------------------------- #
 
 
 def main() -> int:
@@ -1679,34 +1023,14 @@ def main() -> int:
         return 0
 
     write_snapshot(snapshot_path, snapshot)
-
-    write(ROOT / "assets" / "cta-primary.svg", render_button("Work with me", 168, True))
-    write(ROOT / "assets" / "cta-secondary.svg", render_button("Browse all repos", 192, False))
-
-    cards = ROOT / "assets" / "cards"
-    for index, tile in enumerate(TILES):
-        tile = dict(tile)
-        if tile["id"] == "security":
-            tile["value"] = snapshot["current_streak"]
-        write(cards / f"tile-{tile['id']}.svg", render_tile(tile, index))
-
-    # One copy of every full-width visual per viewport band.
     blocks = build_bands(snapshot)
-
-    icon_dir = ROOT / "assets" / "icons"
-    icons = _icons()
-    for slug, _label in CONNECT:
-        item = icons.get(slug)
-        if item:
-            write(icon_dir / f"{slug}.svg", render_connect_icon(item))
 
     readme_path = ROOT / "README.md"
     if readme_path.exists():
         current = readme_path.read_text(encoding="utf-8")
-        updated = update_readme(current, render_repo_index(snapshot))
+        updated = replace_block(current, "REPOS", render_repo_index(snapshot))
         for name, body in blocks.items():
             updated = replace_block(updated, name, body)
-        updated = update_readme_alts(updated, snapshot)
         if updated != current:
             write(readme_path, updated)
 
@@ -1714,7 +1038,7 @@ def main() -> int:
         "profile art rebuilt: "
         f"{snapshot['contributions']} contributions, "
         f"{snapshot['active_days']} active days, "
-        f"{snapshot['current_streak']}d streak, "
+        f"{snapshot['longest_streak']}d longest streak, "
         f"{snapshot['public_repos']} public repos, "
         f"{snapshot['followers']} followers, "
         f"{snapshot['total_stars']} stars"
