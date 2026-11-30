@@ -59,18 +59,11 @@ INK_2 = "#B0B6AB"    # --neutral-300, secondary text
 INK_3 = "#8C9188"    # --neutral-400, quiet text
 ACCENT = "#F0785B"   # --accent-dark, the single accent
 
-# The monogram is drawn at this cell size on every band. At the largest
-# downscale any band applies (0.75x on a 320px phone) it still renders at
-# 13.5px, so the artwork never turns into texture.
-MONOGRAM_CELL = 18
-MONOGRAM_LINE = 1.06
-
 # The smallest type any band may draw. Bands shrink their artwork by at
 # most 0.75x, so 16px here is 12px on the narrowest phone - the floor.
 MIN_TYPE = 16
 
 BANDS_FILE = ROOT / "data" / "bands.json"
-MONOGRAM_FILE = ROOT / "data" / "monogram.json"
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -440,17 +433,6 @@ def load_bands() -> list[dict]:
     return json.loads(BANDS_FILE.read_text(encoding="utf-8"))
 
 
-def load_monogram() -> dict:
-    if not MONOGRAM_FILE.exists():
-        return {}
-    return json.loads(MONOGRAM_FILE.read_text(encoding="utf-8"))
-
-
-def type_size(base: int, width: int, floor: int = MIN_TYPE) -> int:
-    """Scale a token from the 846px reference down, never below the floor."""
-    return max(floor, round(base * width / 846))
-
-
 # A designed ladder rather than shrink-to-fit. Each band picks its own step,
 # so the steps between widths are deliberate rather than artefacts of a ratio.
 NAME_STEPS = [(320, 40), (400, 44), (507, 48), (649, 52), (768, 56), (901, 60), (1012, 64), (1205, 68), (1280, 72)]
@@ -472,20 +454,6 @@ def name_size_for(width: int, inner: float) -> int:
     while size > 24 and text_width("Abdul Manan", "Newsreader", size) > inner:
         size -= 1
     return size
-
-
-def monogram_for(max_width: float) -> tuple[list[str], int]:
-    """The widest monogram variant that fits max_width, plus its drawn width."""
-    variants = load_monogram()
-    chosen = None
-    for cols in sorted(int(c) for c in variants):
-        if cols * 0.6 * MONOGRAM_CELL <= max_width:
-            chosen = str(cols)
-    if chosen is None:
-        return [], 0
-    rows = variants[chosen]
-    widest = max(len(line) for line in rows)
-    return rows, round(widest * 0.6 * MONOGRAM_CELL)
 
 
 def svg_open(width: int, height: int, label: str) -> str:
