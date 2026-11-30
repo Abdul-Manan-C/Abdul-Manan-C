@@ -74,11 +74,25 @@ Authorized labs and tooling, not theory.
   <source media="(max-width: 1011px)" srcset="./assets/activity-641.svg" width="641">
   <source media="(max-width: 1204px)" srcset="./assets/activity-770.svg" width="770">
   <source media="(max-width: 1279px)" srcset="./assets/activity-846.svg" width="846">
-  <img src="./assets/activity-846.svg" alt="Contribution activity — 333 contributions over the last 12 months." width="846" />
+  <img src="./assets/activity-846.svg" alt="Contribution activity — 334 contributions over the last 12 months." width="846" />
 </picture>
 <!-- AUTO:ACTIVITY:END -->
 
 ### Repositories
+
+<!-- AUTO:CARDS:START -->
+<picture>
+  <source media="(max-width: 399px)" srcset="./assets/cards-317.svg" width="317">
+  <source media="(max-width: 506px)" srcset="./assets/cards-424.svg" width="424">
+  <source media="(max-width: 648px)" srcset="./assets/cards-566.svg" width="566">
+  <source media="(max-width: 767px)" srcset="./assets/cards-685.svg" width="685">
+  <source media="(max-width: 900px)" srcset="./assets/cards-530.svg" width="530">
+  <source media="(max-width: 1011px)" srcset="./assets/cards-641.svg" width="641">
+  <source media="(max-width: 1204px)" srcset="./assets/cards-770.svg" width="770">
+  <source media="(max-width: 1279px)" srcset="./assets/cards-846.svg" width="846">
+  <img src="./assets/cards-846.svg" alt="Selected repositories: autocore, Bus-Reservation-System, ironcore, CYNEX-Portfolio, nullshield, portfolio." width="846" />
+</picture>
+<!-- AUTO:CARDS:END -->
 
 <!-- AUTO:REPOS:START -->
 <details>
@@ -86,10 +100,10 @@ Authorized labs and tooling, not theory.
 
 | Repository | What it is | Stack | ★ | Last push |
 |---|---|---|---|---|
-| **[autocore](https://github.com/Abdul-Manan-C/autocore)** | Automated pentest recon and enumeration orchestrator — bash v3 and an AI-powered Python TUI v4. | bash · python · textual · llm | 5 | 2d ago |
+| **[autocore](https://github.com/Abdul-Manan-C/autocore)** | Automated pentest recon and enumeration orchestrator — bash v3 and an AI-powered Python TUI v4. | bash · python · textual · llm | 5 | 3d ago |
 | **[Bus-Reservation-System](https://github.com/Abdul-Manan-C/Bus-Reservation-System)** | Console app — buses, seats, reports, file storage. | c++ · file storage | 3 | 8mo ago |
 | **[ironcore](https://github.com/Abdul-Manan-C/ironcore)** | IronCore Gym — fitness site with dashboard and programmes. | html · css · js | 3 | 8mo ago |
-| **[CYNEX-Portfolio](https://github.com/Abdul-Manan-C/CYNEX-Portfolio)** | Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD. | react · vite · typescript · tailwind | 3 | 2d ago |
+| **[CYNEX-Portfolio](https://github.com/Abdul-Manan-C/CYNEX-Portfolio)** | Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD. | react · vite · typescript · tailwind | 3 | 3d ago |
 | **[nullshield](https://github.com/Abdul-Manan-C/nullshield)** | NullShield Security — pentest and SOC monitoring concept site. | html · css · js | 2 | 8mo ago |
 | **[portfolio](https://github.com/Abdul-Manan-C/portfolio)** | Personal portfolio — 3D layered multi-page build. | html · css · js | 2 | 8mo ago |
 | **[super-marketing](https://github.com/Abdul-Manan-C/super-marketing)** | Real-estate agency site with listings and WhatsApp contact. | html · css · js | 2 | 8mo ago |

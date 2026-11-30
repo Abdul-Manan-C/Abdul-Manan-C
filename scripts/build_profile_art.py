@@ -764,6 +764,112 @@ def render_activity_months(snapshot: dict, width: int, pad: int, inner: int) -> 
 
 
 # --------------------------------------------------------------------------- #
+# repositories - the strongest projects as minimal editorial cards
+# --------------------------------------------------------------------------- #
+
+CARD_COUNT = 6
+
+
+def render_repo_cards(snapshot: dict, width: int) -> tuple[str, int]:
+    pad = 20 if width < 425 else 28 if width < 700 else 40
+    inner = width - 2 * pad
+
+    columns = 1 if width < 507 else 2
+    gap = 12 if width < 425 else 16 if width < 700 else 20
+    card_w = (inner - gap * (columns - 1)) / columns
+
+    inset = 16 if width < 507 else 20
+    label_size = MIN_TYPE
+    meta_size = MIN_TYPE
+    desc_line = round(label_size * 1.45)
+
+    ordered = sorted(snapshot["repos"], key=lambda r: (-r["stars"], r["pushed_at"]))[:CARD_COUNT]
+
+    def desc_for(repo: dict) -> list[str]:
+        description, _stack = REPO_META.get(
+            repo["name"], (repo.get("description") or "", repo.get("language") or "")
+        )
+        return wrap(description, card_w - 2 * inset, "Geist", label_size, lines=2)
+
+    descriptions = [desc_for(repo) for repo in ordered]
+    name_h = round(label_size * 1.35)
+    meta_h = round(meta_size * 1.4)
+    card_h = inset + name_h + 6 + 2 * desc_line + 8 + meta_h + inset
+
+    rows = math.ceil(len(ordered) / columns)
+    row_gap = 12 if width < 700 else 16
+
+    y = pad
+    body: list[str] = []
+
+    body.append(
+        f'<text x="{pad}" y="{y + label_size:.1f}" font-family="{MONO}" '
+        f'font-size="{label_size}" letter-spacing="2.0" fill="{INK_3}">'
+        f'SELECTED REPOSITORIES</text>'
+    )
+    y += round(label_size * 2.0) + (12 if width < 700 else 16)
+
+    for index, repo in enumerate(ordered):
+        col = index % columns
+        row = index // columns
+        x = pad + col * (card_w + gap)
+        top = y + row * (card_h + row_gap)
+
+        body.append(
+            f'<rect x="{x:.1f}" y="{top}" width="{card_w:.1f}" height="{card_h}" '
+            f'fill="none" stroke="{RAISED}" stroke-width="1"/>'
+        )
+
+        ty = top + inset
+        name = fit(repo["name"], card_w - 2 * inset, "Geist", label_size)
+        body.append(
+            f'<text x="{x + inset:.1f}" y="{ty + label_size:.1f}" font-family="{SANS}" '
+            f'font-size="{label_size}" font-weight="600" fill="{INK}">{html.escape(name)}</text>'
+        )
+        ty += name_h + 6
+
+        for line in descriptions[index]:
+            body.append(
+                f'<text x="{x + inset:.1f}" y="{ty + label_size:.1f}" font-family="{SANS}" '
+                f'font-size="{label_size}" fill="{INK_2}">{html.escape(line)}</text>'
+            )
+            ty += desc_line
+
+        ty += 8
+        lang = repo.get("language") or "\u2014"
+        age = relative_days(repo["pushed_at"])
+        # Shorten the meta line rather than ship an ellipsis on a narrow card.
+        budget = card_w - 2 * inset
+        for candidate in (
+            f"{lang.lower()} \u00b7 \u2605 {repo['stars']} \u00b7 {age}",
+            f"\u2605 {repo['stars']} \u00b7 {age}",
+            f"\u2605 {repo['stars']}",
+            age,
+        ):
+            meta = candidate
+            if text_width(candidate, "Geist Mono", meta_size) <= budget:
+                break
+        body.append(
+            f'<text x="{x + inset:.1f}" y="{ty + meta_size:.1f}" font-family="{MONO}" '
+            f'font-size="{meta_size}" fill="{INK_3}">{html.escape(meta)}</text>'
+        )
+
+    y += rows * card_h + (rows - 1) * row_gap
+    y += pad
+
+    height = round(y)
+    label = (
+        "Selected repositories: " + ", ".join(repo["name"] for repo in ordered) + "."
+    )
+    svg = (
+        svg_open(width, height, label)
+        + f'<rect width="{width}" height="{height}" fill="{GROUND}"/>'
+        + "".join(body)
+        + "</svg>"
+    )
+    return embed_fonts(svg), height
+
+# --------------------------------------------------------------------------- #
 # work - the six live client sites as one duotone contact sheet
 # --------------------------------------------------------------------------- #
 
@@ -912,6 +1018,7 @@ def picture(sources: list[tuple[int, str, int]], fallback: tuple[str, int], alt:
 BLOCKS = {
     "HERO": ("<!-- AUTO:HERO:START -->", "<!-- AUTO:HERO:END -->"),
     "WORK": ("<!-- AUTO:WORK:START -->", "<!-- AUTO:WORK:END -->"),
+    "CARDS": ("<!-- AUTO:CARDS:START -->", "<!-- AUTO:CARDS:END -->"),
     "ACTIVITY": ("<!-- AUTO:ACTIVITY:START -->", "<!-- AUTO:ACTIVITY:END -->"),
     "REPOS": ("<!-- AUTO:REPOS:START -->", "<!-- AUTO:REPOS:END -->"),
 }
@@ -938,13 +1045,14 @@ def build_bands(snapshot: dict) -> dict:
         if band["width"] == 845:
             band["width"] = 846
 
-    drawn = {"hero": {}, "work": {}, "activity": {}}
+    drawn = {"hero": {}, "work": {}, "cards": {}, "activity": {}}
     for band in bands:
         width = band["width"]
         if width in drawn["hero"]:
             continue
         drawn["hero"][width] = render_hero(snapshot, width)
         drawn["work"][width] = render_work(snapshot, width)
+        drawn["cards"][width] = render_repo_cards(snapshot, width)
         drawn["activity"][width] = render_activity(snapshot, width)
 
     alts = {
@@ -954,6 +1062,11 @@ def build_bands(snapshot: dict) -> dict:
         "work": (
             "Six client platforms in production: Laxitech, Vixion Studio, Movix Studio, "
             "Commerce Lions, Super Luxuries and Mac Vision."
+        ),
+        "cards": (
+            "Selected repositories: "
+            + ", ".join(r["name"] for r in sorted(snapshot["repos"], key=lambda r: (-r["stars"], r["pushed_at"]))[:6])
+            + "."
         ),
         "activity": (
             f"Contribution activity \u2014 {snapshot['contributions']} contributions over the last 12 months."
