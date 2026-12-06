@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T15:40:14Z",
+  "generated_at": "2026-12-06T15:41:59Z",
   "login": "Abdul-Manan-C",
   "name": "Ch Manan",
   "followers": 31,
@@ -87,7 +87,6 @@
     "0000000",
     "0000000",
     "0000000",
-    "0000000",
     "0002402",
     "9000000",
     "0000000",
@@ -134,7 +133,8 @@
     "1111111",
     "1111111",
     "1111490",
-    "0400000"
+    "0400000",
+    "0000000"
   ],
   "repos": [
     {
@@ -142,7 +142,7 @@
       "url": "https://github.com/Abdul-Manan-C/Abdul-Manan-C",
       "language": "Python",
       "stars": 2,
-      "pushed_at": "2026-12-04T14:55:52Z",
+      "pushed_at": "2026-12-05T15:42:09Z",
       "description": "Config files for my GitHub profile."
     },
     {
