@@ -100,10 +100,10 @@ Authorized labs and tooling, not theory.
 
 | Repository | What it is | Stack | ★ | Last push |
 |---|---|---|---|---|
-| **[autocore](https://github.com/Abdul-Manan-C/autocore)** | Automated pentest recon and enumeration orchestrator — bash v3 and an AI-powered Python TUI v4. | bash · python · textual · llm | 5 | 12d ago |
+| **[autocore](https://github.com/Abdul-Manan-C/autocore)** | Automated pentest recon and enumeration orchestrator — bash v3 and an AI-powered Python TUI v4. | bash · python · textual · llm | 5 | 13d ago |
 | **[Bus-Reservation-System](https://github.com/Abdul-Manan-C/Bus-Reservation-System)** | Console app — buses, seats, reports, file storage. | c++ · file storage | 3 | 9mo ago |
 | **[ironcore](https://github.com/Abdul-Manan-C/ironcore)** | IronCore Gym — fitness site with dashboard and programmes. | html · css · js | 3 | 8mo ago |
-| **[CYNEX-Portfolio](https://github.com/Abdul-Manan-C/CYNEX-Portfolio)** | Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD. | react · vite · typescript · tailwind | 3 | 12d ago |
+| **[CYNEX-Portfolio](https://github.com/Abdul-Manan-C/CYNEX-Portfolio)** | Cyber-themed portfolio: terminal simulation, intrusion game and a live system HUD. | react · vite · typescript · tailwind | 3 | 13d ago |
 | **[nullshield](https://github.com/Abdul-Manan-C/nullshield)** | NullShield Security — pentest and SOC monitoring concept site. | html · css · js | 2 | 8mo ago |
 | **[portfolio](https://github.com/Abdul-Manan-C/portfolio)** | Personal portfolio — 3D layered multi-page build. | html · css · js | 2 | 8mo ago |
 | **[super-marketing](https://github.com/Abdul-Manan-C/super-marketing)** | Real-estate agency site with listings and WhatsApp contact. | html · css · js | 2 | 8mo ago |
