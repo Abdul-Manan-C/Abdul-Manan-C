@@ -107,7 +107,7 @@ Authorized labs and tooling, not theory.
 | **[nullshield](https://github.com/Abdul-Manan-C/nullshield)** | NullShield Security — pentest and SOC monitoring concept site. | html · css · js | 2 | 9mo ago |
 | **[portfolio](https://github.com/Abdul-Manan-C/portfolio)** | Personal portfolio — 3D layered multi-page build. | html · css · js | 2 | 9mo ago |
 | **[super-marketing](https://github.com/Abdul-Manan-C/super-marketing)** | Real-estate agency site with listings and WhatsApp contact. | html · css · js | 2 | 8mo ago |
-| **[Abdul-Manan-C](https://github.com/Abdul-Manan-C/Abdul-Manan-C)** | This profile — README plus the generator that draws it. | markdown · python | 2 | yesterday |
+| **[Abdul-Manan-C](https://github.com/Abdul-Manan-C/Abdul-Manan-C)** | This profile — README plus the generator that draws it. | markdown · python | 2 | today |
 | **[MY_HTML-PRACTICE](https://github.com/Abdul-Manan-C/MY_HTML-PRACTICE)** | ChatGPT-style blog UI — front-end practice build. | html · css · js | 1 | 2y ago |
 | **[mac-vision](https://github.com/Abdul-Manan-C/mac-vision)** | Mac Vision — Apple and tech reseller template. | html · css · js | 1 | 9mo ago |
 | **[novamind-ai](https://github.com/Abdul-Manan-C/novamind-ai)** | NovaMind AI — SaaS landing template. | html · css · js | 1 | 9mo ago |
