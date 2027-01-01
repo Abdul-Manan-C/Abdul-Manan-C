@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-31T14:35:13Z",
+  "generated_at": "2027-01-01T14:59:06Z",
   "login": "Abdul-Manan-C",
   "name": "Ch Manan",
-  "followers": 31,
+  "followers": 30,
   "public_repos": 14,
   "public_repos_total": 18,
   "contributions": 337,
@@ -20,11 +20,6 @@
     "count": 52
   },
   "monthly": [
-    {
-      "key": "2026-01",
-      "label": "Jan",
-      "count": 23
-    },
     {
       "key": "2026-02",
       "label": "Feb",
@@ -78,6 +73,11 @@
     {
       "key": "2026-12",
       "label": "Dec",
+      "count": 0
+    },
+    {
+      "key": "2027-01",
+      "label": "Jan",
       "count": 0
     }
   ],
@@ -142,7 +142,7 @@
       "url": "https://github.com/Abdul-Manan-C/Abdul-Manan-C",
       "language": "Python",
       "stars": 2,
-      "pushed_at": "2026-12-30T14:24:46Z",
+      "pushed_at": "2026-12-31T14:37:09Z",
       "description": "Config files for my GitHub profile."
     },
     {
